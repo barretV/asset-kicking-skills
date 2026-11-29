@@ -331,9 +331,11 @@ games. Use one atlas and one Blender kit instead:
    controls real-world size; use the same inverse-hull outline. A dark or
    overbright prop is a look-control bug, not a reason to fork the loader.
 5. **Gate the shipped GLBs, not the Blender scenes.** The 3D asset audit must
-   parse each GLB, require an embedded texture of at least 64 px, a sane
-   triangle budget, static min Y at the floor, `Idle` for every animated prop,
-   and a consumer in the game code. The live proof also expects each prop URL
+   parse each GLB, require a real UV set and the baked `baseColorTexture`,
+   `normalTexture`, `occlusionTexture` and `metallicRoughnessTexture` (with UV
+   coverage above 0.2 and hashed map files), a sane triangle budget, static min
+   Y at the floor, `Idle` for every animated prop, and a consumer in the game
+   code. A 64 px embedded texture is not a material gate. The live proof also expects each prop URL
    and samples each animated prop mixer before/after a frame. A static prop that
    only exists in `art/` is not shipped.
 6. **Be explicit about provenance.** This is a Blender-authored kit sharing a

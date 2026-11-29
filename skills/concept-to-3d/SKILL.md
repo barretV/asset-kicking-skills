@@ -82,16 +82,63 @@ Toon-shading rules learned the hard way:
 
 **Hybrid (best read so far):** keep the cleaned sculpt's body for its mass and rebuild the parts that carry the read as clean geometry: the head from ellipsoids in a head-local frame, armour plates as Voronoi slabs with bevels over a glowing under-layer, claws and crystals as faceted tubes. Copy skin weights from the nearest body vertex, keep hard parts rigid on their bone, and drop loose vertices after decimating.
 
-## 3c. Front concept -> game prop: crop the planar texture
+## 3c. Front concept -> game prop: crop the source, then bake PBR maps
 
-A front-planar texture taken from the **full** concept frame is the most common failure on a 5k game prop: the top of the image is background, so every near-horizontal face (the top of a booth, slab, cart or altar) samples that background and the prop renders lavender or grey. Fix it at the source, not with a colour heuristic:
+A front-planar texture is a useful **source and preview**, not the shipped
+material for a free-orbit 3D prop. A plate from the full concept frame samples
+background on every near-horizontal face (the top of a booth, slab, cart or
+altar), which is why those props used to render lavender or grey. Do not patch
+that with a flat second material on the top faces; unwrap the mesh and bake a
+real map set:
 
-1. Render the concept with **transparent film** and RGBA (`scene.render.film_transparent = True`, `image_settings.color_mode = 'RGBA'`) in orthographic front view, same framing as the game model.
-2. Crop to the object's **alpha bounding box**, paste it on the world background colour and resize to 512. Project the front UVs in that cropped box; do not hand-wave the object's margins into the texture.
-3. Give faces with `abs(normal.z) > 0.5` a second, flat material sampled from the object's alpha-masked median colour (or a deliberate zone colour). Top faces are geometry, not a photograph of the backdrop.
-4. Verify with a 3/4 CPU render and in the served build; a front clay render hides the top-face bug. If a prop still reads wrong, the concept silhouette or the crop is wrong before it is a material problem.
+1. **Prepare the color donor.** Render or crop the concept to an opaque,
+   edge-bled plate (step 3d). Keep the raw generation and cropped plate as
+   separate hashes. This plate is only a donor; the final map is baked from it.
+2. **Keep the pre-map low and an aligned high.** Clean/decimate the TRELLIS
+   low mesh to the game budget. Keep a higher-resolution aligned copy of the
+   same generation (60k target is enough at this scale) as the normal/AO bake
+   source. Preserve the prepared low GLB before installing any baked version.
+3. **Unwrap once.** Smart UV Project at 66 degrees with a 0.006 island margin,
+   then `uv.pack_islands(margin=0.002)`. Delete the donor `FrontUV` before
+   export so the shipped GLB has exactly one real game UV set. Require UV
+   coverage above 0.2 in the asset audit.
+4. **Bake the set** with `bake_game_maps.py`: 1024 base color (JPEG), 1024
+   tangent normal (PNG), 512 AO and 512 roughness (JPEG), then assemble one
+   Principled material and export with `export_morph=True` so baked `Idle`
+   clips survive. Use the authored concept/atlas as the color donor, a small
+   low-frequency carnival-palette overlay, and no flat top-face material.
+5. **Never re-bake a baked GLB.** Its base map is already palette-mapped and
+   the next bake compounds the palette into orange/teal speckle. Always bake
+   from the preserved pre-map low (or from the original prepared asset), not
+   from `public/art/models`.
+6. **Gate the map set, not just the GLB.** The 3D audit must parse
+   `baseColorTexture`, `normalTexture`, `occlusionTexture` and
+   `metallicRoughnessTexture`, compute UV coverage from `TEXCOORD_0`, and hash
+   every baked map. The style audit must check the baked base map's saturation
+   and luma as well as its palette coverage. A GLB with only a 64 px embedded
+   texture is not a material pass.
 
-Do not use `rembg` on an opaque plate if the renderer can emit alpha: it is much slower and it still leaves the margin/bbox problem. Keep the raw generation page and the **cropped texture** as separate recorded hashes; they are different inputs.
+Do not use `rembg` on an opaque plate if the renderer can emit alpha: it is much
+slower and it still leaves the margin/bbox problem. Keep the raw generation page
+and the **cropped texture** as separate recorded hashes; they are different
+inputs.
+
+## 3d. Crop and seal the concept plate
+
+A front-planar texture taken from the **full** concept frame samples the
+backdrop on near-horizontal faces and renders lavender or grey. Fix the donor
+at the source:
+
+1. Render the concept with **transparent film** and RGBA
+   (`scene.render.film_transparent = True`,
+   `image_settings.color_mode = 'RGBA'`) in orthographic front view, same
+   framing as the game model.
+2. Crop to the object's **alpha bounding box**, paste it on the world
+   background color and resize to 512. Project the donor UVs in that cropped
+   box; do not hand-wave the object's margins into the texture.
+3. Verify with a 3/4 CPU render and in the served build; a front clay render
+   hides the top-face bug. If a prop still reads wrong, the concept silhouette
+   or the crop is wrong before it is a material problem.
 
 ## Game render stack (required)
 
@@ -246,7 +293,8 @@ style audit is for painted plates; keep the 3D/sprite gate separate.
 | `bin/hi3d_render.py` | Blender Cycles on the CPU: clay renders in the model's frame |
 | `bin/hi3d_sheet.py` | Pillow: concept / before / sculpt / after sheet |
 | `bin/prepare_concept_texture.py` | CPU: crop, shadow-remove, alpha-bleed and seal a cut-out into an opaque front-planar texture |
-| `bin/prepare_game_mesh.py` | Blender: decimate, floor/fit, front-planar UV, embed painted texture, export game GLB |
+| `bin/prepare_game_mesh.py` | Blender: decimate, floor/fit, front-planar donor UV/texture, export the pre-map game GLB |
+| `bin/bake_game_maps.py` | Blender: Smart-UV unwrap, bake base/AO/normal/roughness, assemble PBR material, export GLB with `Idle` |
 | `bin/bake_idle_morph.py` | Blender: add a baked looping Idle shape key to a single-mesh prepared GLB |
 | `bin/reskin_game_glb.py` | Blender: replace a prepared GLB's embedded concept texture while preserving animations |
 | `bin/render_sprite_sheet.py` | Blender: deterministic orthographic frame loop from a prepared GLB |

@@ -18,10 +18,11 @@ stays one clean, reusable object.
       -P bin/prepare_game_mesh.py -- input.glb out.glb concept.png \
       --max-tris 24000 --height 2.4 --report out.json
 
-The front-planar map is an intentionally conservative choice for this 2.5D
-game: the camera's readable side is the painted front, while the silhouette
-and depth remain real 3D. For a fully free-orbit game, bake a conventional UV
-atlas instead.
+The front-planar map is an intentionally conservative **donor/preview** for
+this 2.5D game: the camera's readable side is the painted front, while the
+silhouette and depth remain real 3D. Preserve this pre-map GLB. For the shipped
+game, run `bake_game_maps.py` on it to Smart-UV unwrap and bake the base color,
+AO, tangent normal and roughness maps; never bake a baked GLB again.
 """
 import argparse
 import hashlib
