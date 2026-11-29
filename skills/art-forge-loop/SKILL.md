@@ -67,6 +67,8 @@ Create `work/forge/<job>/job.json`. All paths are relative to the project root.
 | `fine_denoise` | 0.38 |
 | `fine_at` | 9.3 |
 | `speck` | 60 px |
+| `style_palette` | off |
+| `palette_strength` | 0.65 |
 
 `style` wraps every prompt; `{prompt}` marks where the target's prompt goes. The default style is 16-bit SNES pixel art on a lavender background.
 
@@ -217,6 +219,39 @@ Outputs go to `<job>/style/<target>/s<seed>.png` (RGBA) with a `-preview.png`. T
 **Denoise and seed consistency:** 0.65 gives a stronger restyle; 0.55 preserved delicate internal geometry better in a controlled six-image HUD test (three shapes, two seeds, same refs). At 0.65 one seed drifted in a panel crest and a medallion center; the 0.55 panel crest stayed clean. Prefer 0.55 when the frame, crest or emblem is complex, then compare both before committing. Generate two seeds, judge them, and use **one seed family across the whole set**; the composite guarantees silhouette and plate preservation but does not guarantee identical internal detail between seeds.
 
 On the 6 GB reference laptop, one 512 px seed took about 3.5 minutes and sampled around 5 GiB total GPU use including the desktop (validation peaks: 4,958-5,022 MiB). Follow the GPU safety rules, one image at a time. Attach the generated image to a full asset or use it as a concept reference for 3D work; do not claim it is production-ready before inspecting the cutout and edges.
+
+### 2b-batch. Prove a kit is consistent
+
+A single attractive output is not a style system. When the job is a kit or an asset family, lock the variables and measure the batch:
+
+1. **One guide, one seed family, one denoise, one palette.** Add the shared palette to `job.json`; `palette_strength` pulls every opaque pixel toward the nearest anchor in Lab after the protected composite. The silhouette and protected plates do not move, and the step is deterministic.
+
+```json
+"style_palette": ["#0b1024", "#182252", "#1e4a86", "#6f1f2a", "#b33a3f", "#c79a45", "#f0e2b6", "#24252b", "#4fd9dc"],
+"palette_strength": 0.75
+```
+
+Use one anchor per material role the art direction actually needs. Do not add a new colour because one target is being stubborn; fix that target's prompt or protection box.
+2. Generate at least five **distinct silhouettes** (frame, panel, plaque, medallion, icon, etc.), not five variants of the same shape. Keep the same guide and seed family.
+3. Audit the batch with the skill's mechanical gate:
+
+```bash
+python <skill>/scripts/style_audit.py work/forge/<job> \
+  --out work/forge/<job>/style-audit.json \
+  --repeat 'card|ticket;work/forge/a/style/card__ticket/s1007.png;work/forge/b/style/card__ticket/s1007.png'
+```
+
+The gate requires:
+- `silhouette_iou >= 0.99` against every init and `edge_margin > 0` (nothing clipped);
+- shared-palette coverage `>= 0.60` and mean guide colour distance `<= 28` Lab;
+- for the repeat pair, `MAE <= 0.025`, `SSIM >= 0.95`, and palette JS `<= 0.12`.
+
+`style-audit.json` also reports palette JS, luminance, saturation, edge density and protected-plate std. Those are diagnostics, not pass/fail: a line icon is mostly bright strokes, and a plaque is mostly dark face, so equal area coverage is not the goal. A kit can share a palette while different materials occupy different amounts of each piece.
+4. **Repeat proof:** copy the job to a fresh directory, keep the same init, guide, prompt, seed, size, denoise and palette, and run one target again. Every output's `s<seed>.json` records the init, guide and prompt SHA-256; identical hashes plus the same parameters mean identical inputs. Compare the two files with `--repeat`.
+
+If the audit fails, do not loosen the gate silently. Look at the actual sheet, then fix the shared palette, the prompt, the protection boxes, or the seed family, and rerun the affected assets. The audit catches drift, clipping and unstable reruns; it cannot judge composition or taste, so still inspect every result at full size.
+
+**Line-only inits:** the style pass preserves alpha exactly, so a transparent line drawing cannot gain a filled enamel or wood body. That is a limitation of the silhouette contract, not a bad seed. Give the target a filled plate behind the line work, or use a filled-shape init, when the final asset needs a body. A line icon can still share the palette and remain a legitimate fifth silhouette.
 
 ## 2c. Live dashboard (watch the forge)
 `node <skill>/dashboard/server.mjs` from the project root serves http://127.0.0.1:5390: what is generating now, ComfyUI's queue, the newest candidates with scores and picks, and a contact sheet per job against its bar. It also scans every git worktree's `work/forge/` and shows who holds the GPU lock. Offer it when the user wants to watch a run, and start it in the background. Options and the files it reads are in `dashboard/README.md`.

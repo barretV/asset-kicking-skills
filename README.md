@@ -122,7 +122,7 @@ your agent ── reads AGENTS.md
   3. shows the shopping list   every file, source, size, licence  → waits for your yes
   4. installs              ComfyUI, custom nodes, Blender/FFmpeg if missing, weights from official sources
   5. tunes + tests         launch scripts for your tier, one test image
-  6. learns the skills     copies them where your agent loads them
+  6. learns the skills     installs them where your agent loads them
 ```
 
 Want to see what you'd get first, without installing anything?

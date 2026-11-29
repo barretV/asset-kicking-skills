@@ -45,6 +45,17 @@ On top of art-forge-loop's usual bar:
 3. Live text on the plates; pick one display font for headings and one readable font for body text.
 4. Glow and states through engine filters (see rules 4 and 5).
 
+## Prove the kit is consistent (mechanically, then by eye)
+One pretty part is not a kit. For every batch, use one guide, one seed family, one denoise and one shared `style_palette` (SKILL.md 2b-batch). Include at least five distinct silhouettes: a frame, a wider panel, a plaque, a medallion and an icon. Then run:
+
+```bash
+python <skill>/scripts/style_audit.py work/forge/<job> --out work/forge/<job>/style-audit.json
+```
+
+It checks silhouette IoU, edge margin, shared-palette coverage, guide colour distance, and the repeat-run MAE/SSIM tolerances. Palette JS, luma and plate std are diagnostics: a line icon and a filled plaque should not have the same coverage. Inspect the contact sheet too; the gate cannot tell you whether the centre reads as an expensive blank plate.
+
+A line-only sigil keeps its alpha and therefore stays line-only. That is expected. If you want an enamel body, start from a filled silhouette or put a forged plate behind it; do not ask the style pass to invent opaque pixels.
+
 ## Check the layout (mechanically, then by eye)
 Write a small script for each screen (Playwright for web games, an editor script for engines) that reads element boxes and fails on:
 - clipped or overflowing text, or text past a plate's flat face;

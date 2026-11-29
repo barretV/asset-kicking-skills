@@ -36,7 +36,7 @@ Show the user the summary and the tier. Explain any `WARNING` lines in plain wor
 Ask (one message, with defaults):
 1. **Which skills?** Default: all. `art-forge-loop` + `pixel-art` need the `moss` bundle; `concept-to-3d` needs `moss`, `trellis2` and optionally `hi3d`; `blender-anim` needs `skintokens` (only for rigging bare meshes) and Blender; `game-sfx` needs nothing (FFmpeg) and optionally `sfx-ai`.
 2. **Where should ComfyUI live?** Default: an existing ComfyUI if detect found one, else `~/ComfyUI` (Windows: `%USERPROFILE%\ComfyUI`). A path with no spaces, on a disk with room (see the model total in step 1).
-3. **Where should the skills go?** Default: global (`~/.claude/skills` and `~/.agents/skills`), or into one game project.
+3. **Where should the skills go?** Default: global and linked (`~/.agents/skills` holds the files, `~/.claude/skills` junctions to them, so there is one copy to update), or into one game project.
 
 Then write the config:
 
@@ -132,7 +132,7 @@ Out of memory? Re-run `setup/detect.py --tier <one lower>` and `setup/launcher.p
 ## Step 7: install the skills
 
 ```bash
-python install_skills.py --global                 # or: --project <path to their game repo>
+python install_skills.py --global --link          # or: --project <path to their game repo>
 ```
 
 Tell the user to start a new agent session so the skills load, and give them a one-line example per skill:
@@ -149,8 +149,9 @@ Summarise: tier, what was installed and where, total disk used, what was skipped
 
 ## GPU safety (pass this to any sub-agent that uses the GPU)
 
-- **One GPU job machine-wide.** GPU jobs: ComfyUI generation (images, 3D, audio, rigging), Blender GPU renders and bakes, browsers running WebGL/WebGPU (tests, captures), game engines, benchmarks. Before starting one, check `nvidia-smi --query-gpu=utilization.gpu,memory.used --format=csv` and running processes; wait if anything else is on the GPU.
-- If `gpu_lock_dir` is set in the config, create a lock file there named after your job before starting and delete it when done.
+- **One intensive GPU job machine-wide.** GPU jobs include ComfyUI generation (images, 3D, audio, rigging), Blender renders and bakes, browser WebGL/WebGPU tests or captures, game engines and benchmarks. Check processes and GPU usage before and after acquiring the configured machine-wide lock. Wait if another intensive job is running or activity cannot be identified safely. Ordinary compositor, Steam, Chrome or Electron desktop processes may remain open when activity is low and stable; do not close the user's apps.
+- Sample `nvidia-smi --query-gpu=memory.total,memory.used,memory.free,utilization.gpu --format=csv` over at least 10 seconds. For an unfamiliar workload require at least 80% of total VRAM free and utilization below 25% before starting; this is a starting check, not a fit guarantee. Use the configured low-memory profile, preserve its headroom, start experimental work with one small image, monitor memory/errors, and stop on OOM, instability or unexpected competing work.
+- If `gpu_lock_dir` is set, atomically create the lock directory and an owner file named after your job before starting. If it exists, wait; never remove another job's lock. After owned GPU processes stop, remove only your own owner file and lock directory.
 - **Cool down** about 60 s between heavy jobs; split long runs into chunks.
 - **Clean up:** stop ComfyUI, Blender and browsers you started as soon as you are done.
 
@@ -163,7 +164,7 @@ Summarise: tier, what was installed and where, total disk used, what was skipped
 | `setup/models.json` | every model file: source, size, licence, sha256 |
 | `setup/models.py` | `plan` (confirm list), `check`, `fetch --yes` |
 | `setup/launcher.py` | writes the tier's ComfyUI launch scripts |
-| `install_skills.py` | copies `skills/*` to where agents load them |
+| `install_skills.py` | copies `skills/*` to where agents load them (`--link`: one real copy, the other agent's dir junctions to it) |
 | `skills/` | `art-forge-loop`, `pixel-art`, `concept-to-3d`, `blender-anim`, `game-sfx` |
 | `examples/` | small sample outputs |
 | [LICENSES.md](LICENSES.md) | every tool and model, commercial-use flags |

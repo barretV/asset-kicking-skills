@@ -15,6 +15,10 @@ The alpha silhouette is always kept exactly.
 
 Writes JOB_DIR/style/<target>/s<seed>.png (RGBA) and -preview.png. It never
 edits picks.json or approvals.json and refuses to overwrite an existing output.
+A job `style_palette` (or --palette) plus `palette_strength` deterministically
+pulls opaque pixels toward shared anchors in Lab after the protected composite;
+alpha and protected plates stay fixed. The output JSON records init/guide/prompt
+SHA-256 so a repeat run can prove it used identical inputs.
 
 This is reference-conditioned generation plus a deterministic protection
 composite, not automatic style transfer or a consistency guarantee. It needs
@@ -22,6 +26,7 @@ the MOSS edit adapter `moss_image_edit_lora_rank_64_bf16.safetensors` in
 ComfyUI's models/loras. Review every result.
 """
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -201,6 +206,71 @@ def composite(subject_rgb, alpha, styled, boxes, placement, mode='region', toler
     return Image.fromarray(np.dstack([out_rgb, a * 255]).astype('uint8'), 'RGBA')
 
 
+def sha256(path):
+    h = hashlib.sha256()
+    with open(path, 'rb') as f:
+        for block in iter(lambda: f.read(1 << 20), b''):
+            h.update(block)
+    return h.hexdigest()
+
+
+def palette_rgb(value):
+    """Parse a comma list of #rrggbb colours into an (N,3) array."""
+    if value is None:
+        return None
+    parts = value if isinstance(value, list) else str(value).split(',')
+    out = []
+    for part in parts:
+        s = str(part).strip().lstrip('#')
+        if not re.fullmatch(r'[0-9a-fA-F]{6}', s):
+            raise ValueError(f'invalid palette colour {part!r}; use #rrggbb')
+        out.append([int(s[i:i + 2], 16) for i in (0, 2, 4)])
+    if not out:
+        raise ValueError('empty style_palette')
+    return np.asarray(out, dtype=float)
+
+
+def rgb_to_lab(rgb):
+    c = np.asarray(rgb, dtype=float) / 255.0
+    c = np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4)
+    xyz = c @ np.array([[0.4124564, 0.2126729, 0.0193339],
+                        [0.3575761, 0.7151522, 0.1191920],
+                        [0.1804375, 0.0721750, 0.9503041]])
+    xyz = xyz / np.array([0.95047, 1.0, 1.08883])
+    f = np.where(xyz > 0.008856, np.cbrt(xyz), 7.787 * xyz + 16 / 116)
+    return np.stack([116 * f[..., 1] - 16, 500 * (f[..., 0] - f[..., 1]),
+                     200 * (f[..., 1] - f[..., 2])], axis=-1)
+
+
+def apply_palette(image, palette, strength):
+    """Pull opaque pixels toward a shared art-direction palette in Lab space.
+
+    Strength 0 leaves the result untouched; 1 hard-snaps every opaque pixel.
+    Alpha, silhouette and the protected plate composite are unchanged. This is
+    a deterministic post-process, so a repeat with identical inputs stays close
+    even when diffusion samples drift.
+    """
+    if palette is None or strength <= 0:
+        return image
+    strength = max(0.0, min(1.0, float(strength)))
+    a = np.asarray(image).astype(np.float32)
+    rgb = a[..., :3]
+    m = a[..., 3] > 0
+    pal = np.asarray(palette, dtype=np.float32)
+    lab_pal = rgb_to_lab(pal)
+    flat = rgb[m]
+    lab = rgb_to_lab(flat)
+    # Chunk the nearest-colour search to keep memory flat at 1024 px.
+    nearest = np.empty(len(flat), dtype=np.int16)
+    for start in range(0, len(flat), 65536):
+        chunk = lab[start:start + 65536]
+        d = ((chunk[:, None, :] - lab_pal[None, :, :]) ** 2).sum(-1)
+        nearest[start:start + 65536] = d.argmin(1)
+    rgb[m] = flat * (1 - strength) + pal[nearest] * strength
+    a[..., :3] = np.clip(rgb, 0, 255)
+    return Image.fromarray(a.astype('uint8'), 'RGBA')
+
+
 def upload(path, name):
     boundary = '----stylepass' + uuid.uuid4().hex
     content = Path(path).read_bytes()
@@ -247,7 +317,7 @@ def graph(subject_name, style_names, prompt, seed, denoise, size):
     return g
 
 
-def run_one(job, key, target, cfg, guide_data, seed, denoise, size, subject_name, style_names, mode='region', tolerance=30):
+def run_one(job, key, target, cfg, guide_data, seed, denoise, size, subject_name, style_names, mode='region', tolerance=30, palette=None, palette_strength=0.0):
     out_dir = Path(job) / 'style' / slug(key)
     out = out_dir / f's{seed}.png'
     if out.exists():
@@ -281,6 +351,7 @@ def run_one(job, key, target, cfg, guide_data, seed, denoise, size, subject_name
     subject_rgb, alpha, placement = prepare_init(target['init'], size)
     styled = Image.open(raw).convert('RGB')
     result = composite(subject_rgb, alpha, styled, target.get('style_protect', []), placement, mode, tolerance)
+    result = apply_palette(result, palette, palette_strength)
     out.parent.mkdir(parents=True, exist_ok=True)
     result.save(out)
     preview = Image.new('RGBA', result.size, (17, 21, 34, 255))
@@ -291,6 +362,12 @@ def run_one(job, key, target, cfg, guide_data, seed, denoise, size, subject_name
         'size': size, 'adapter': ADAPTER, 'protect': target.get('style_protect', []),
         'protect_mode': mode, 'region_tolerance': tolerance,
         'init': target['init'], 'subject': subject_name, 'references': style_names,
+        'init_sha256': sha256(target['init']),
+        'guide_sha256': [sha256(p) for p in guide_data['images']],
+        'prompt_sha256': hashlib.sha256(target['prompt'].encode('utf-8')).hexdigest(),
+        'style_palette': None if palette is None else [
+            '#%02x%02x%02x' % tuple(int(v) for v in c) for c in palette],
+        'palette_strength': palette_strength,
     }, indent=2), encoding='utf-8')
     print(f'{key} seed {seed}: {out}', flush=True)
 
@@ -306,6 +383,8 @@ def main():
     parser.add_argument('--size', type=int, default=512)
     parser.add_argument('--protect-mode', choices=('region', 'flat', 'exact'), default=None, help='region grows and fills the init plate; flat fills each box; exact keeps init pixels')
     parser.add_argument('--region-tolerance', type=int, default=None, help='colour distance for region growth (default 30)')
+    parser.add_argument('--palette', default=None, help='comma list of #rrggbb anchors; overrides job style_palette')
+    parser.add_argument('--palette-strength', type=float, default=None, help='0..1 pull toward the shared palette')
     args = parser.parse_args()
     if args.seeds < 1:
         raise SystemExit('--seeds must be at least 1')
@@ -319,6 +398,11 @@ def main():
     if not name:
         raise SystemExit('no --guide and no default_style_guide in job.json')
     data = guide(cfg, name)
+    palette = palette_rgb(args.palette if args.palette is not None else cfg.get('style_palette'))
+    palette_strength = (args.palette_strength if args.palette_strength is not None
+                        else float(cfg.get('palette_strength', 0.65)))
+    if not 0 <= palette_strength <= 1:
+        raise SystemExit('--palette-strength must be between 0 and 1')
     check_adapter()
     try:
         request('/system_stats')
@@ -354,7 +438,7 @@ def main():
         subject_rgb.save(subject_path)
         subject_name = upload(subject_path, subject_path.stem)
         for seed in pending:
-            run_one(job, key, target, cfg, data, seed, args.denoise, args.size, subject_name, style_names, mode, tolerance)
+            run_one(job, key, target, cfg, data, seed, args.denoise, args.size, subject_name, style_names, mode, tolerance, palette, palette_strength)
 
 
 if __name__ == '__main__':
