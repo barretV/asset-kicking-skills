@@ -158,6 +158,36 @@ Run the composer and texture contract tests on CPU with
 grid layout, missing-frame failure, opaque texture shadow removal,
 byte-identical repeats, and the required Three.js render-stack contract).
 
+**C. Variant passes on a prepared GLB (CPU).** Once a prepared game GLB is
+approved, do not pay for new image-to-3D geometry for a palette/skin variant.
+Reuse the donor's mesh, UVs and baked animation:
+
+```bash
+blender -b --factory-startup --python-exit-code 1 \
+  -P <skill>/bin/reskin_game_glb.py -- \
+  public/art/models/crowd-frog.glb art/textures/crowd-reptile.png \
+  public/art/models/crowd-reptile.glb
+blender -b --factory-startup --python-exit-code 1 \
+  -P <skill>/bin/bake_idle_morph.py -- \
+  art/build/crest-static.glb public/art/models/stage-crest-3.glb
+```
+
+`reskin_game_glb.py` replaces every embedded image and re-exports animations,
+morphs and the material. `bake_idle_morph.py` adds a small two-second looping
+`Idle` shape key to a single-mesh static prop; the game keeps its inverse-hull
+outline static while the painted mesh breathes. It refuses a mesh that already
+has an `Idle` key rather than double-baking the clip. Both scripts print a JSON
+receipt with animation names and morph counts; check that the expected `Idle`
+clip survives before wiring the file.
+
+For a set of world crests, use one approved donor geometry with a different
+prepared front-planar texture per world, keep the same authored height/floor
+contract, and bake the same `Idle` clip. This is a variant pass, not a new
+pipeline. In the live proof, sample the mixer's `time` before/after a real frame
+gap and require advancement. A 30 fps proof may show only the game's capped
+delta (`Math.min(dt, 0.05)`), so do not demand a wall-clock second; one capped
+frame still proves the mixer is wired and advancing.
+
 **Verify before wiring:** run the project's audit against the *shipped* paths,
 not the frames. A useful gate checks the GLB parses as glTF 2.0, has the
 expected triangle budget/height/embedded texture, checks every sprite frame's
@@ -193,6 +223,8 @@ style audit is for painted plates; keep the 3D/sprite gate separate.
 | `bin/hi3d_sheet.py` | Pillow: concept / before / sculpt / after sheet |
 | `bin/prepare_concept_texture.py` | CPU: crop, shadow-remove, alpha-bleed and seal a cut-out into an opaque front-planar texture |
 | `bin/prepare_game_mesh.py` | Blender: decimate, floor/fit, front-planar UV, embed painted texture, export game GLB |
+| `bin/bake_idle_morph.py` | Blender: add a baked looping Idle shape key to a single-mesh prepared GLB |
+| `bin/reskin_game_glb.py` | Blender: replace a prepared GLB's embedded concept texture while preserving animations |
 | `bin/render_sprite_sheet.py` | Blender: deterministic orthographic frame loop from a prepared GLB |
 | `bin/build_sprite_sheet.py` | Pillow: alpha outline, vertical/grid sheet, timing + hash metadata |
 | `bin/test_game_pipeline.py` | CPU unittest for sheet contract, texture sealing and byte-identical repeats |

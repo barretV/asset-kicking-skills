@@ -272,6 +272,33 @@ If the audit fails, do not loosen the gate silently. Look at the actual sheet, t
 
 **Line-only inits:** the style pass preserves alpha exactly, so a transparent line drawing cannot gain a filled enamel or wood body. That is a limitation of the silhouette contract, not a bad seed. Give the target a filled plate behind the line work, or use a filled-shape init, when the final asset needs a body. A line icon can still share the palette and remain a legitimate fifth silhouette.
 
+### 2b-worlds. Derive world/stage variants from an approved plate
+
+When one approved plate family must dress several worlds or levels, do not
+re-run diffusion once per world. Derive a deterministic regrade from the
+approved master and let the shared frame do the work:
+
+- Keep the master's **alpha byte-for-byte** and its exact dimensions. The shape,
+  bevels, text field and nine-slice geometry must not move between worlds.
+- Re-grade only the large enamel field. Warm brass, cream parchment, soul-pink
+  and cyan glass are shared anchors; do not recolor every accent into the new
+  world's hue.
+- Cap the per-pixel change (the reference pass used `0.48`; the bright sunburst
+  tile used `0.25`). A full-strength regrade can look world-specific but fails
+  the shared-palette gate, which is a real signal that the family stopped
+  reading as one physical set. Preserve more of the master, do not lower the
+  audit threshold.
+- Put every derivative back into the **same job** as a target with the master's
+  `init`, the wired `asset` path and `"bleed": true`. Run `style_audit.py`
+  again; it then checks every world's silhouette, dimensions, palette coverage
+  and guide distance against the same approved contract.
+- The world's identity belongs in its backdrop, sigil/crest and props. The HUD
+  frame stays the shared carnival prop shop with a different sky.
+
+Inspect each derived plate at its real game size. A mechanical pass earns the
+gate; it does not prove the result looks good, and a stage that is merely
+recolored still needs a real background or model to sell the place.
+
 ## 2c. Live dashboard (watch the forge)
 `node <skill>/dashboard/server.mjs` from the project root serves http://127.0.0.1:5390: what is generating now, ComfyUI's queue, the newest candidates with scores and picks, and a contact sheet per job against its bar. It also scans every git worktree's `work/forge/` and shows who holds the GPU lock. Offer it when the user wants to watch a run, and start it in the background. Options and the files it reads are in `dashboard/README.md`.
 
