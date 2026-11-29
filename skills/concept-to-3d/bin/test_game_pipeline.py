@@ -18,6 +18,7 @@ from PIL import Image, ImageDraw
 
 HERE = Path(__file__).resolve().parent
 BUILD = HERE / 'build_sprite_sheet.py'
+TEXTURE = HERE / 'prepare_concept_texture.py'
 
 
 class SpriteSheetTest(unittest.TestCase):
@@ -86,6 +87,59 @@ class SpriteSheetTest(unittest.TestCase):
             ], capture_output=True, text=True)
             self.assertNotEqual(proc.returncode, 0)
             self.assertIn('missing frames', proc.stderr + proc.stdout)
+
+
+class ConceptTextureTest(unittest.TestCase):
+    def make_concept(self, root):
+        im = Image.new('RGBA', (96, 96), (0, 0, 0, 0))
+        draw = ImageDraw.Draw(im)
+        draw.ellipse((22, 12, 74, 62), fill=(49, 40, 190, 255), outline=(214, 169, 74, 255), width=4)
+        # Detached violet floor shadow in the bottom band, like MOSS adds.
+        draw.ellipse((28, 76, 82, 92), fill=(128, 110, 220, 255))
+        return im
+
+    def run_prepare(self, root, source):
+        out = root / 'texture.png'
+        report = root / 'texture.json'
+        subprocess.run([
+            sys.executable, str(TEXTURE), str(source), str(out),
+            '--max-px', '64', '--drop-shadow', '--drop-bottom-islands',
+            '--report', str(report),
+        ], check=True, capture_output=True, text=True)
+        return out, json.loads(report.read_text(encoding='utf-8'))
+
+    def test_crops_bottom_shadow_and_writes_opaque_texture(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            source = root / 'concept.png'
+            self.make_concept(root).save(source)
+            out, report = self.run_prepare(root, source)
+            with Image.open(out) as im:
+                self.assertEqual(im.mode, 'RGB')
+                self.assertLessEqual(max(im.size), 64)
+                self.assertTrue(report['opaque'])
+                self.assertTrue(report['drop_shadow'])
+
+    def test_texture_repeat_is_byte_identical(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            source = root / 'concept.png'
+            self.make_concept(root).save(source)
+            first, _ = self.run_prepare(root, source)
+            first_bytes = first.read_bytes()
+            second, _ = self.run_prepare(root, source)
+            self.assertEqual(first_bytes, second.read_bytes())
+
+    def test_rejects_fully_transparent_concept(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            source = root / 'empty.png'
+            Image.new('RGBA', (32, 32), (0, 0, 0, 0)).save(source)
+            proc = subprocess.run([
+                sys.executable, str(TEXTURE), str(source), str(root / 'out.png'),
+            ], capture_output=True, text=True)
+            self.assertNotEqual(proc.returncode, 0)
+            self.assertIn('empty', proc.stderr + proc.stdout)
 
 
 if __name__ == '__main__':

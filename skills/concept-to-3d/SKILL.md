@@ -88,14 +88,26 @@ The same refined sculpt can become two kinds of real game file. Both passes are
 deterministic and write a JSON receipt with every input hash.
 
 **A. 3D prop (GLB).** Use a prepared game mesh when the game has a real
-`GLTFLoader` path; do not substitute a flat billboard.
+`GLTFLoader` path; do not substitute a flat billboard. First turn the generated
+RGBA cut-out into an opaque, edge-bled texture: front-planar UVs sample the
+whole texture rectangle, so transparent margins would otherwise produce black
+fringes. The same pass removes MOSS's detached violet floor shadow.
 ```bash
+python <skill>/bin/prepare_concept_texture.py \
+  art/source/prop-concept-hi.png art/textures/prop.png \
+  --max-px 512 --drop-shadow --drop-bottom-islands \
+  --report art/build/prop-texture.json
 blender -b --factory-startup --python-exit-code 1 \
   -P <skill>/bin/prepare_game_mesh.py -- sculpt.glb public/art/models/prop.glb \
-  art/source/prop-concept.png --max-tris 24000 --height 2.4 \
+  art/textures/prop.png --max-tris 24000 --height 2.4 \
   --report art/build/prop.json
 ```
-It decimates on import (Hi3D 512 outputs are still 1-2M triangles; never feed
+`prepare_concept_texture.py` crops to the real alpha bounds, diffuses the
+object colour into transparent pixels, makes the result RGB, and records the
+input/output hashes. Use `--drop-shadow` for flat-lit concepts with a floor
+shadow; use `--drop-bottom-islands` for detached shadow blobs.
+
+`prepare_game_mesh.py` decimates on import (Hi3D 512 outputs are still 1-2M triangles; never feed
 the 23M coarse mesh to a decimator), floors and centres the object, fits an
 exact height, creates a front-planar UV, binds the painted concept as an
 embedded sRGB texture, validates the mesh, and exports one GLB. `+Z` is the
@@ -122,9 +134,10 @@ from alpha, defaults to a 1-column vertical strip, and writes `columns`, `rows`,
 consume the JSON directly (a CSS vertical strip uses `background-size: 100%
 <rows*100>%` and advances one row per frame).
 
-Run the composer contract test on CPU with
+Run the composer and texture contract tests on CPU with
 `python -m unittest bin.test_game_pipeline -v` (sheet dimensions, metadata,
-grid layout, missing-frame failure and a byte-identical repeat).
+grid layout, missing-frame failure, opaque texture shadow removal and
+byte-identical repeats).
 
 **Verify before wiring:** run the project's audit against the *shipped* paths,
 not the frames. A useful gate checks the GLB parses as glTF 2.0, has the
@@ -159,7 +172,8 @@ style audit is for painted plates; keep the 3D/sprite gate separate.
 | `bin/hi3d_measure.py` | CPU: named mass sizes, model vs sculpt |
 | `bin/hi3d_render.py` | Blender Cycles on the CPU: clay renders in the model's frame |
 | `bin/hi3d_sheet.py` | Pillow: concept / before / sculpt / after sheet |
+| `bin/prepare_concept_texture.py` | CPU: crop, shadow-remove, alpha-bleed and seal a cut-out into an opaque front-planar texture |
 | `bin/prepare_game_mesh.py` | Blender: decimate, floor/fit, front-planar UV, embed painted texture, export game GLB |
 | `bin/render_sprite_sheet.py` | Blender: deterministic orthographic frame loop from a prepared GLB |
 | `bin/build_sprite_sheet.py` | Pillow: alpha outline, vertical/grid sheet, timing + hash metadata |
-| `bin/test_game_pipeline.py` | CPU unittest for sheet size, metadata, grid layout and byte-identical repeat |
+| `bin/test_game_pipeline.py` | CPU unittest for sheet contract, texture sealing and byte-identical repeats |
