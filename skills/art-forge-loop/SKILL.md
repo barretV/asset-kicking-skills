@@ -1,6 +1,6 @@
 ---
 name: art-forge-loop
-description: Graded art iteration loop - generate pixel art, 2D illustration or painted game UI parts with local MOSS/ComfyUI, judge every candidate against a score bar (default 9.5/10), refine the best with a specific note, and repeat until each target passes or runs out of rounds. Includes a preservation-first style-reference pass for restyling existing UI art without losing its silhouette or blank plates. Use when asked to make, upgrade, re-imagine or "iterate until it's good" on sprites, skins, enemies, items, props or world art, or to run the forge/grading loop (optionally under /ralph-loop).
+description: Graded art iteration loop - generate pixel art, 2D illustration or painted game UI parts with local MOSS/ComfyUI, judge every candidate against a score bar (default 9.5/10), refine the best with a specific note, and repeat until each target passes or runs out of rounds. Includes a preservation-first style-reference pass for restyling existing UI art without losing its silhouette or blank plates, plus an audited custom-SVG icon system for HUD controls, resources and cursors. Use when asked to make, upgrade, re-imagine or "iterate until it's good" on sprites, skins, enemies, items, props or world art, or to run the forge/grading loop (optionally under /ralph-loop).
 ---
 
 # Art forge loop
@@ -118,6 +118,8 @@ Each guide needs a nonempty `brief` and 1–4 readable reference images (PNG/JPE
 
 ## 1b-ui. Game UI art (frames, ribbons, medallions, icons)
 For menus and HUDs, read `UI.md` in this skill first: painted parts from rough code-made inits, one material language, no baked text, glow and states added in the engine, and a mechanical layout check. `examples/ui/` in the asset-kicking-skills repo shows the result.
+
+Functional icons are not emoji, platform glyphs or baked lettering. Use the project's typed custom-SVG icon set, with `data-icon` on every rendered glyph and no fallback characters. The "Functional icons" section of `UI.md` gives the source contract, carved-surface contrast and size rules, and the full-screen DOM/raster audit that catches missing, blank, unknown or unreadable icons.
 
 ## 1c. SVG export
 `python <skill>/scripts/forge_loop.py <job> svg` writes `<job>/svg/<target>.svg` for every pick.
