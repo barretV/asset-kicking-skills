@@ -82,6 +82,17 @@ Toon-shading rules learned the hard way:
 
 **Hybrid (best read so far):** keep the cleaned sculpt's body for its mass and rebuild the parts that carry the read as clean geometry: the head from ellipsoids in a head-local frame, armour plates as Voronoi slabs with bevels over a glowing under-layer, claws and crystals as faceted tubes. Copy skin weights from the nearest body vertex, keep hard parts rigid on their bone, and drop loose vertices after decimating.
 
+## 3c. Front concept -> game prop: crop the planar texture
+
+A front-planar texture taken from the **full** concept frame is the most common failure on a 5k game prop: the top of the image is background, so every near-horizontal face (the top of a booth, slab, cart or altar) samples that background and the prop renders lavender or grey. Fix it at the source, not with a colour heuristic:
+
+1. Render the concept with **transparent film** and RGBA (`scene.render.film_transparent = True`, `image_settings.color_mode = 'RGBA'`) in orthographic front view, same framing as the game model.
+2. Crop to the object's **alpha bounding box**, paste it on the world background colour and resize to 512. Project the front UVs in that cropped box; do not hand-wave the object's margins into the texture.
+3. Give faces with `abs(normal.z) > 0.5` a second, flat material sampled from the object's alpha-masked median colour (or a deliberate zone colour). Top faces are geometry, not a photograph of the backdrop.
+4. Verify with a 3/4 CPU render and in the served build; a front clay render hides the top-face bug. If a prop still reads wrong, the concept silhouette or the crop is wrong before it is a material problem.
+
+Do not use `rembg` on an opaque plate if the renderer can emit alpha: it is much slower and it still leaves the margin/bbox problem. Keep the raw generation page and the **cropped texture** as separate recorded hashes; they are different inputs.
+
 ## Game render stack (required)
 
 Every game this skill ships a 3D prop or animated asset into **must render with
