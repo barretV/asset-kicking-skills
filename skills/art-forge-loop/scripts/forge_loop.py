@@ -289,9 +289,45 @@ def cfg_mode_pixel(arr):
     return len(np.unique(arr.reshape(-1, 4), axis=0)) < 400
 
 
+def style_guide(cfg, key):
+    """Resolve an optional shared or target-specific visual guide.
+
+    Paths are project-root relative, like init/ref. A target's explicit null
+    disables the job default. References are for human review, not model input.
+    """
+    target = cfg['targets'][key]
+    name = target['style_guide'] if 'style_guide' in target else cfg.get('default_style_guide')
+    if name is None:
+        return None
+    if not isinstance(name, str) or not name:
+        raise ValueError(f'{key}: style_guide must be a nonempty name or null')
+    guides = cfg.get('style_guides', {})
+    if not isinstance(guides, dict) or name not in guides or not isinstance(guides[name], dict):
+        raise ValueError(f'{key}: unknown style guide {name!r}')
+    guide = guides[name]
+    brief, images = guide.get('brief'), guide.get('images')
+    if not isinstance(brief, str) or not brief.strip():
+        raise ValueError(f'{key}: style guide {name!r} needs a human-reviewed brief')
+    if not isinstance(images, list) or not 1 <= len(images) <= 4:
+        raise ValueError(f'{key}: style guide {name!r} needs 1–4 reference images')
+    for path in images:
+        if not isinstance(path, str) or not path or not os.path.isfile(path):
+            raise ValueError(f'{key}: missing style reference {path!r}')
+        try:
+            with Image.open(path) as im:
+                im.verify()
+        except (OSError, ValueError) as exc:
+            raise ValueError(f'{key}: unreadable style reference {path!r}: {exc}') from exc
+    return {'name': name, 'brief': brief.strip(), 'images': list(images)}
+
+
 def generate(cfg, job, key, rnd, init, denoise, note):
     t = cfg['targets'][key]
-    prompt = cfg['style'].replace('{prompt}', t['prompt'] + (', ' + note if note else ''))
+    guide = style_guide(cfg, key)
+    subject = t['prompt'] + (', ' + note if note else '')
+    if guide:
+        subject += ', Art direction: ' + guide['brief']
+    prompt = cfg['style'].replace('{prompt}', subject)
     work = os.path.join(job, 'out', slug(key))
     os.makedirs(work, exist_ok=True)
     made = []
@@ -348,7 +384,10 @@ def generate(cfg, job, key, rnd, init, denoise, note):
             print(f'  masked: {ch:.0%} of the marked area repainted', flush=True)
         made.append(dst)
     with open(os.path.join(work, 'log.jsonl'), 'a', encoding='utf-8') as f:
-        f.write(json.dumps({'round': rnd, 'init': init, 'denoise': denoise, 'prompt': prompt, 'results': made}) + '\n')
+        record = {'round': rnd, 'init': init, 'denoise': denoise, 'prompt': prompt, 'results': made}
+        if guide:
+            record['style_guide'] = guide
+        f.write(json.dumps(record) + '\n')
     with open(os.path.join(work, f'r{rnd}.done'), 'w') as f:
         f.write(str(len(made)))
     print(f'r{rnd} {key}: {len(made)} made', flush=True)
@@ -410,7 +449,9 @@ def cmd_sheets(job, per=7, S=2):
         if not cands:
             continue
         pk = picks.get(key)
-        ims = [('ref', t.get('ref', t['init']))]
+        guide = style_guide(cfg, key)
+        ims = [(f'style {guide["name"]} {i + 1}', path) for i, path in enumerate(guide['images'])] if guide else []
+        ims.append(('ref', t.get('ref', t['init'])))
         if pk:
             ims.append((f'best {pk["score"]:.1f}', pk.get('best', pk['path'])))
         ims += [(os.path.basename(c)[:-4], c) for c in cands]

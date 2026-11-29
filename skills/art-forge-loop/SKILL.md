@@ -1,6 +1,6 @@
 ---
 name: art-forge-loop
-description: Graded art iteration loop - generate pixel art, 2D illustration or painted game UI parts with local MOSS/ComfyUI, judge every candidate against a score bar (default 9.5/10), refine the best with a specific note, and repeat until each target passes or runs out of rounds. Use when asked to make, upgrade, re-imagine or "iterate until it's good" on sprites, skins, enemies, items, props or world art, or to run the forge/grading loop (optionally under /ralph-loop).
+description: Graded art iteration loop - generate pixel art, 2D illustration or painted game UI parts with local MOSS/ComfyUI, judge every candidate against a score bar (default 9.5/10), refine the best with a specific note, and repeat until each target passes or runs out of rounds. Includes a preservation-first style-reference pass for restyling existing UI art without losing its silhouette or blank plates. Use when asked to make, upgrade, re-imagine or "iterate until it's good" on sprites, skins, enemies, items, props or world art, or to run the forge/grading loop (optionally under /ralph-loop).
 ---
 
 # Art forge loop
@@ -11,7 +11,8 @@ Keep its discipline: honest scores, specific notes, the best version always kept
 
 ## GPU safety (read before any GPU job)
 Small and laptop GPUs can hang or hard-reboot when GPU work stacks up (the 6 GB reference laptop did), which kills every running session. GPU jobs include MOSS/ComfyUI generation, Blender renders and bakes, headed or headless browser runs (Playwright tests, playchecks, captures), benchmarks, and Unreal/Godot editor or PIE.
-- **One GPU job machine-wide.** Before starting one, check that nothing else is using the GPU: `nvidia-smi --query-gpu=utilization.gpu,memory.used --format=csv`, plus running ComfyUI (`main.py`), Blender, Playwright/Chrome and other agents' sessions. If something is running, wait for it to finish. Never start a second job alongside it.
+- **One intensive GPU job machine-wide.** Atomically acquire the configured machine-wide GPU lock (create the lock directory and owner file); if it already exists, wait. Before and after acquiring it, inspect running ComfyUI jobs, Blender renders/bakes, game engines, browser WebGL/WebGPU tests or captures, benchmarks and other agent workloads. Wait if another intensive job is running or activity cannot be identified safely. Never stop someone else's processes or remove their lock.
+- **Desktop use is not automatically a job.** Normal compositor, Steam, Chrome and Electron GPU processes may remain open if no active GPU-intensive work is identified and usage is low and stable. Sample `nvidia-smi --query-gpu=memory.total,memory.used,memory.free,utilization.gpu --format=csv` several times over at least 10 seconds; on an unfamiliar workload require at least 80% of total VRAM free before starting and utilization below 25%. These are conservative starting checks, not proof of safety or a guarantee the model fits. Account for the launcher's reserved headroom; do not count GPU memory already used by the desktop as available. Use the configured low-memory profile, start experimental work with a single small image, monitor memory and errors, and stop on OOM, unstable GPU/desktop, unexpected competing work or failure. Do not repeatedly retry at higher load. Release only your own lock after your job and owned processes stop.
 - **Cool down.** Leave about 60 s between heavy GPU jobs. Split long runs into chunks (one batch or one level at a time), not back to back.
 - **Clean up.** Stop whatever you started (ComfyUI, dev servers, browsers) as soon as you are done with it.
 - **Pass it on.** When you brief a subagent or a parallel session that will use the GPU, include this rule.
@@ -68,6 +69,31 @@ Create `work/forge/<job>/job.json`. All paths are relative to the project root.
 | `speck` | 60 px |
 
 `style` wraps every prompt; `{prompt}` marks where the target's prompt goes. The default style is 16-bit SNES pixel art on a lavender background.
+
+### Optional image-backed art direction
+
+At the start of a new art direction, when the user hasn't already provided references or said to proceed without them, offer one concise choice: do they have reference images for the whole game, for specific asset groups, or none? Do not block an existing job or repeatedly ask; proceed without a guide if they decline. Use images the user provides or has rights to use. Keep references in the project or its scratch folder; do not upload them to another service.
+
+Inspect each reference visually. Together with the user's stated constraints, write a concise **human-reviewed brief** covering palette, materials, lighting, rendering, edge treatment, mood, and what must remain consistent. Do not blindly copy composition, characters, logos or text; reference style, not someone else's specific assets. Add named guides to `job.json`:
+
+```json
+{
+  "default_style_guide": "game",
+  "style_guides": {
+    "game": {"images": ["art/refs/game-1.png", "art/refs/game-2.png"], "brief": "deep indigo and aged brass; painterly edges; soft top-left lighting"},
+    "hud": {"images": ["art/refs/hud.png"], "brief": "black enamel and aged brass, sculpted asymmetric silhouettes, soft cyan accents"}
+  },
+  "targets": {
+    "frame|shop": {"init": "art/refs/frame-layout.png", "prompt": "blank shop frame", "style_guide": "hud"},
+    "tree|oak": {"init": "art/refs/tree-layout.png", "prompt": "oak tree"},
+    "icon|exception": {"init": "art/refs/icon-layout.png", "prompt": "icon", "style_guide": null}
+  }
+}
+```
+
+Each guide needs a nonempty `brief` and 1–4 readable reference images (PNG/JPEG/etc. supported by Pillow). Paths are relative to the project root. A target's `style_guide` overrides the job default; explicit `null` opts out. No guide means existing behavior is unchanged. Missing images or an unknown guide stop the affected generation/review with an error rather than silently omitting it.
+
+**What it does:** the brief is included in that target's generation prompt; guide images appear in its judging-sheet row alongside the target shape reference and candidates. Compare every result to those images for palette, lighting, materials, edge language and style drift; record specific differences in the critique. The image model still receives only the target's `init` as img2img input—not the guide images. This is reference-informed prompting and human visual review, **not automatic image-conditioned style transfer or a consistency guarantee**. Do not bake live text into UI art, and use separately authored symbols when precision matters. Guides also apply when adaptive generation calls the same forge.
 
 **Writing a good prompt:**
 - Name the identity features that must survive, such as "huge glossy black eyes with white sparkle highlights exactly like the original" or "soft pale lavender feathers with a cream face disc".
@@ -128,7 +154,71 @@ python <skill>/scripts/forge_loop.py work/forge/<job> status
 4. **Report.** After each pass, run `report` and give the user its first lines: N of M good, how many left, the lowest scores and their notes.
 5. **Repeat** until `status` prints `ALL FINAL`.
 
-## 2b. Live dashboard (watch the forge)
+## 2a. Adaptive improvement methods (optional)
+
+When the task asks for adaptive iteration, use `scripts/adaptive_forge.py` around the existing forge. It plans from an existing **reviewed** `picks.json`; it does not generate the initial round or judge images. Run from the game project root:
+
+```bash
+python <skill>/scripts/adaptive_forge.py work/forge/<job> plan --direction my-art-direction \
+  --history work/forge/adaptive-history.json --defect 'frame|main=silhouette'
+python <skill>/scripts/adaptive_forge.py work/forge/<job> apply
+# Follow the GPU safety checks above, then start in the background:
+python <skill>/scripts/adaptive_forge.py work/forge/<job> generate
+python <skill>/scripts/forge_loop.py work/forge/<job> sheets
+python <skill>/scripts/adaptive_forge.py work/forge/<job> review 'frame|main' work/forge/<job>/out/frame__main/r2-s2007.png 8.4 'Specific visible flaw and why it loses points.'
+# Repeat review for EVERY candidate of every unapproved target, then:
+python <skill>/scripts/adaptive_forge.py work/forge/<job> finish
+python <skill>/scripts/forge_loop.py work/forge/<job> report
+```
+
+The agent must inspect every candidate and provide a real score and critique; this tool never invents judgments. `plan` suggests a method and records its reason. Prefer explicit defects (`silhouette`, `material`, `angle`, `cutout`, `symbol`) over its simple note-keyword fallback; pass `--defect 'target=type'`, or put `defect` in the reviewed pick. The reference-redesign and angle methods use the target's existing `init`: create a suitable new reference first if necessary. Material and cutout methods use the current best. This is method selection for img2img, not an automatic Blender redesign, masked edit, symbol compositor or guarantee of better quality. Add exact symbols yourself outside the model if needed.
+
+History path precedence: `plan --history`, then `FORGE_ADAPTIVE_HISTORY`, then job `adaptive_history`, then `work/forge/adaptive-history.json` under the project root. `adaptive.json` pins the chosen path for the entire pass. Keep history local; it contains project paths and subjective reviews. It records each reviewed candidate, method, baseline, best candidate score and delta, grouped by the supplied direction and defect. Selection starts with rules, explores under-sampled eligible methods, and compares means only when each has at least two reviewed outcomes. These are small observational samples, not causal proof.
+
+The adaptive path honors the job's `max_rounds` up to a **hard cap of five**; the ordinary forge is unchanged. It never edits `approvals.json`; approvals are checked at planning, before each target, before review, and at finish. It refuses to generate over existing outputs. If interrupted midway, preserve all files: inspect the partially generated round and resolve it manually rather than retrying `generate` over the same filenames. A missing seed, an unreadable approval file, or an unreviewed candidate blocks `finish`. An owner-approved target is skipped without grading or changing its pick. The best previous candidate is kept if the new ones score worse; passing or capped targets are final, including below-bar capped targets that must be reported honestly.
+
+## 2b. Style-reference pass (optional, preservation-first)
+
+When an asset must follow reference images but keep an existing shape and blank text plate, use `scripts/style_pass.py`. It needs the MOSS edit adapter `moss_image_edit_lora_rank_64_bf16.safetensors` in `<ComfyUI>/models/loras/` (about 297 MB, from `Comfy-Org/MOSS-Image`; it is not part of the default model bundle). It also needs the job's `style_guides` from section 1.
+
+```json
+"style_protect_mode": "region",
+"targets": {
+  "card|ticket": {
+    "prompt": "ornate ticket card frame, blank center",
+    "init": "work/forge/hud/init/card.png",
+    "style_protect": [
+      [0.28, 0.30, 0.84, 0.70],
+      {"box": [0.05, 0.22, 0.30, 0.80], "mode": "exact"}
+    ]
+  },
+  "tile|medallion": {
+    "prompt": "ornate sunburst medallion with a blank dark center",
+    "init": "work/forge/hud/init/tile.png",
+    "style_protect": [[0.28, 0.28, 0.72, 0.72]],
+    "style_protect_mode": "exact"
+  }
+}
+```
+
+```bash
+python <skill>/scripts/style_pass.py work/forge/<job> --guide game --seeds 2 --denoise 0.65 --size 512
+# --protect-mode region|flat|exact overrides every target; --region-tolerance 30 tunes growth
+```
+
+`style_protect` boxes are `[x0, y0, x1, y1]` fractions of the init's visible content (its alpha bounding box). The init's alpha silhouette is always kept exactly. Everything else on the object is repainted at the given denoise from the init latent. Multiple boxes are allowed; with no boxes the whole object is restyled and only the silhouette is protected.
+
+The default `region` mode grows each box through the init's own flat plate colour and fills the whole plate with one palette colour sampled from the restyled image, stopping at the frame. It is the best choice for a flat label area whose plate is one connected colour.
+
+`flat` fills only the box rectangle, for simple rectangular plates. `exact` copies init pixels in the box, which is the right choice for a logo, emblem or medallion center that must not be redrawn or flattened. Choose per target with `"style_protect_mode"`; a single box can override the target mode with `{"box": [...], "mode": "exact"}`. For a medallion whose center and field share one colour, use exact so the center does not get flattened into the field.
+
+Outputs go to `<job>/style/<target>/s<seed>.png` (RGBA) with a `-preview.png`. The tool never edits `picks.json` or `approvals.json`, and refuses to overwrite an existing output. Review every result: it is reference-conditioned generation plus a deterministic protection composite, **not automatic style transfer or a consistency guarantee**. Internal details can still change, and seams can appear where the generated art's layout differs from the protected area. Use the sheet/contact-sheet review and keep only the results that improve the art.
+
+**Denoise and seed consistency:** 0.65 gives a stronger restyle; 0.55 preserved delicate internal geometry better in a controlled six-image HUD test (three shapes, two seeds, same refs). At 0.65 one seed drifted in a panel crest and a medallion center; the 0.55 panel crest stayed clean. Prefer 0.55 when the frame, crest or emblem is complex, then compare both before committing. Generate two seeds, judge them, and use **one seed family across the whole set**; the composite guarantees silhouette and plate preservation but does not guarantee identical internal detail between seeds.
+
+On the 6 GB reference laptop, one 512 px seed took about 3.5 minutes and sampled around 5 GiB total GPU use including the desktop (validation peaks: 4,958-5,022 MiB). Follow the GPU safety rules, one image at a time. Attach the generated image to a full asset or use it as a concept reference for 3D work; do not claim it is production-ready before inspecting the cutout and edges.
+
+## 2c. Live dashboard (watch the forge)
 `node <skill>/dashboard/server.mjs` from the project root serves http://127.0.0.1:5390: what is generating now, ComfyUI's queue, the newest candidates with scores and picks, and a contact sheet per job against its bar. It also scans every git worktree's `work/forge/` and shows who holds the GPU lock. Offer it when the user wants to watch a run, and start it in the background. Options and the files it reads are in `dashboard/README.md`.
 
 **The owner can end a target early.** Hovering a candidate shows **✓ good enough**; clicking it writes `<job>/approvals.json`. An approved target is final with that image, whatever you scored it: `gen` skips it, `sheets` drops it, `status` counts it as final and `report` lists it as approved. Never undo, overrule or re-judge an approval, and never delete `approvals.json`. If you want to say something about an approved piece, say it to the user. `--read-only` hides the button.
