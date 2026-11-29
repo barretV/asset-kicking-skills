@@ -299,6 +299,55 @@ Inspect each derived plate at its real game size. A mechanical pass earns the
 gate; it does not prove the result looks good, and a stage that is merely
 recolored still needs a real background or model to sell the place.
 
+### 2b-atlas. Dress a whole prop set from one painted atlas
+
+When a scene needs many small props that share one material language (shops,
+stalls, machines, signs, plants, furniture), generating a separate image-to-3D
+mesh per prop is the wrong tool. Every independent TRELLIS pass invents its own
+palette, wear and silhouette rules, and the set looks assembled from different
+games. Use one atlas and one Blender kit instead:
+
+1. **Author one atlas, one cell per material role.** A 512x512 atlas with
+   padded cells (8 px gutters) for cream paint, saturated red, brass, black
+   enamel, cyan glass, soul-pink, violet, flame, pearl and wood is enough for a
+   large kit. Keep the palette anchors countable and name the cells; the atlas
+   is the material contract, not a texture dump. Give every cell a UV box and
+   enough padding that nearest/bilinear sampling cannot bleed a neighbour into
+   a prop face.
+2. **Build the kit in Blender from primitives, not from another diffusion
+   pass.** Model each prop at a common authored height; assign UVs to atlas
+   cells; keep static props as separate objects until export, then join them
+   into one mesh per prop and normalize it to a floor pivot (min Y = 0) and the
+   caller's height. Export each as a real GLB with the atlas embedded. Use
+   image-to-3D for the hero silhouettes (the jar, crowd, crest, camera, dish),
+   not for every chair and bottle.
+3. **Animate only what moves, and bake it.** Keep an animated prop's hierarchy
+   (so the parts can move) and bake a looping `Idle` clip into the GLB. Static
+   props have no clip. Check `Idle` survived export before wiring; an engine
+   mixer that never advances is not animated.
+4. **Wire one shared loader and keep the look consistent.** One `OutlinedGLB`
+   component with per-instance material cloning, `roughness`/`metalness`,
+   `dim`, `env` and an optional `tint`; normalize by height so every caller
+   controls real-world size; use the same inverse-hull outline. A dark or
+   overbright prop is a look-control bug, not a reason to fork the loader.
+5. **Gate the shipped GLBs, not the Blender scenes.** The 3D asset audit must
+   parse each GLB, require an embedded texture of at least 64 px, a sane
+   triangle budget, static min Y at the floor, `Idle` for every animated prop,
+   and a consumer in the game code. The live proof also expects each prop URL
+   and samples each animated prop mixer before/after a frame. A static prop that
+   only exists in `art/` is not shipped.
+6. **Be explicit about provenance.** This is a Blender-authored kit sharing a
+   forged painted atlas, **not** one image-to-3D generation per prop. Say so in
+   the manifest. Never imply the pipeline was TRELLIS per asset when it was not.
+
+**Full-bleed truth/dark plates:** a dark full-bleed backdrop has no isolated
+silhouette to preserve, so `style_audit.py`'s `silhouette_iou` gate is the wrong
+contract. Keep full-bleed plates out of the alpha kit and add a separate
+mechanical gate: exact dimensions, dark mean luminance, shared carnival-palette
+coverage, eight distinct hashes, and the game's `stageArt` path. The prop atlas
+gets the same treatment: size, opaque coverage and palette coverage, not
+silhouette IoU against a rectangular init.
+
 ## 2c. Live dashboard (watch the forge)
 `node <skill>/dashboard/server.mjs` from the project root serves http://127.0.0.1:5390: what is generating now, ComfyUI's queue, the newest candidates with scores and picks, and a contact sheet per job against its bar. It also scans every git worktree's `work/forge/` and shows who holds the GPU lock. Offer it when the user wants to watch a run, and start it in the background. Options and the files it reads are in `dashboard/README.md`.
 

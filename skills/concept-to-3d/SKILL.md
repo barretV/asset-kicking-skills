@@ -188,6 +188,19 @@ gap and require advancement. A 30 fps proof may show only the game's capped
 delta (`Math.min(dt, 0.05)`), so do not demand a wall-clock second; one capped
 frame still proves the mixer is wired and advancing.
 
+**D. A prop kit is one atlas plus one Blender build.** When a scene needs a
+family of small static props (shops, stalls, machines, furniture, plants), do
+not run image-to-3D once per prop: the palettes and edge language diverge.
+Author one padded painted atlas (one cell per material role), model the props in
+Blender at a shared authored height, UV each prop to atlas cells, join each
+static prop to one mesh, normalize it to a floor pivot and export an embedded-
+texture GLB. Keep hierarchy only for props that move, and bake a looping `Idle`
+into those. Use image-to-3D for the hero silhouettes, not the whole furniture
+set. Gate every GLB in the shipped paths (parse, embedded texture, triangle
+budget, static floor, `Idle` on animated props, a game-code consumer) and prove
+each animated prop's mixer advances live. Report the Blender-authored kit as
+such; do not call it a per-prop TRELLIS pass.
+
 **Verify before wiring:** run the project's audit against the *shipped* paths,
 not the frames. A useful gate checks the GLB parses as glTF 2.0, has the
 expected triangle budget/height/embedded texture, checks every sprite frame's
