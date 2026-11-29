@@ -1,6 +1,12 @@
+import contextlib
 import importlib.util
+import io
+import json
+import os
+import sys
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
 import numpy as np
@@ -66,6 +72,49 @@ class StyleAuditTest(unittest.TestCase):
         pixels = np.array([[11, 16, 36], [199, 154, 69], [255, 0, 255]], dtype=float)
         coverage = sa.anchor_coverage(pixels, anchors, tolerance=18)
         self.assertGreater(coverage, 0.5)
+
+    def test_asset_mode_accepts_full_bleed_but_fails_broken_silhouette(self):
+        with tempfile.TemporaryDirectory() as td:
+            old = os.getcwd()
+            os.chdir(td)
+            try:
+                job = Path('job')
+                job.mkdir()
+                full = Image.new('RGBA', (40, 20), (11, 16, 36, 255))
+                full.save('init.png')
+                full.save('guide.png')
+                full.save('asset.png')
+                (job / 'job.json').write_text(json.dumps({
+                    'style_guides': {'hud': {'brief': 'indigo', 'images': ['guide.png']}},
+                    'default_style_guide': 'hud',
+                    'style_palette': ['#0b1024'],
+                    'targets': {'card|ticket': {
+                        'init': 'init.png', 'asset': 'asset.png', 'bleed': True,
+                        'prompt': 'ticket',
+                    }},
+                }))
+                out = job / 'audit.json'
+                argv = ['style_audit.py', str(job), '--out', str(out)]
+                with unittest.mock.patch.object(sys, 'argv', argv):
+                    with contextlib.redirect_stdout(io.StringIO()):
+                        sa.main()
+                report = json.loads(out.read_text())
+                self.assertTrue(report['ok'])
+                self.assertEqual(report['targets']['card|ticket']['edge_margin'], 0)
+
+                broken = Image.new('RGBA', (40, 20), (0, 0, 0, 0))
+                broken.paste(full.crop((0, 0, 30, 20)), (0, 0))
+                broken.save('asset.png')
+                with unittest.mock.patch.object(sys, 'argv', argv):
+                    with contextlib.redirect_stdout(io.StringIO()):
+                        with self.assertRaises(SystemExit) as cm:
+                            sa.main()
+                self.assertEqual(cm.exception.code, 1)
+                failed = json.loads(out.read_text())
+                self.assertFalse(failed['ok'])
+                self.assertTrue(any('silhouette IoU' in c['check'] for c in failed['checks'] if not c['ok']))
+            finally:
+                os.chdir(old)
 
 
 if __name__ == '__main__':

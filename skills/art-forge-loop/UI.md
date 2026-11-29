@@ -40,10 +40,11 @@ On top of art-forge-loop's usual bar:
 - Edges survive downscaling to display size: thin details under 2 px at display size disappear.
 
 ## Export and wire in
-1. Trim, resize to about 2x display size, quantise to 256 colours. Icons should land around 15-25 KB, frames under 50 KB.
-2. Frames that must stretch: nine-slice them (CSS `border-image`, or your engine's nine-slice sprite) with the corners and gems outside the stretch zone.
-3. Live text on the plates; pick one display font for headings and one readable font for body text.
-4. Glow and states through engine filters (see rules 4 and 5).
+1. Use `style_export.py` with the target's `asset` path. It restores the original file dimensions and alpha exactly instead of leaving the square style canvas in the game. Review the exported file at its real size.
+2. Trim, resize to about 2x display size, quantise to 256 colours if the file budget needs it. Icons should land around 15-25 KB, frames under 50 KB.
+3. Frames that must stretch: nine-slice them (CSS `border-image`, or your engine's nine-slice sprite) with the corners and gems outside the stretch zone. Full-bleed frames get `"bleed": true` in the audit target; free-floating icons do not.
+4. Live text on the plates; pick one display font for headings and one readable font for body text.
+5. Glow and states through engine filters (see rules 4 and 5).
 
 ## Prove the kit is consistent (mechanically, then by eye)
 One pretty part is not a kit. For every batch, use one guide, one seed family, one denoise and one shared `style_palette` (SKILL.md 2b-batch). Include at least five distinct silhouettes: a frame, a wider panel, a plaque, a medallion and an icon. Then run:

@@ -427,9 +427,13 @@ def main():
         mode = args.protect_mode or target.get('style_protect_mode') or cfg.get('style_protect_mode', 'region')
         if mode not in ('region', 'flat', 'exact'):
             raise SystemExit(f"{key}: style_protect_mode must be 'region', 'flat' or 'exact', got {mode!r}")
+        target_denoise = float(target.get('denoise', args.denoise))
+        if not 0 <= target_denoise <= 1:
+            raise SystemExit(f'{key}: denoise must be between 0 and 1')
+        target_seed = int(target.get('seed', args.seed))
         tolerance = args.region_tolerance or target.get('style_region_tolerance') or cfg.get('style_region_tolerance', 30)
         out_dir = Path(job) / 'style' / slug(key)
-        pending = [args.seed + i * 1000 for i in range(args.seeds) if not (out_dir / f's{args.seed + i * 1000}.png').exists()]
+        pending = [target_seed + i * 1000 for i in range(args.seeds) if not (out_dir / f's{target_seed + i * 1000}.png').exists()]
         if not pending:
             print(f'{key}: all requested seeds exist; skipping', flush=True)
             continue
@@ -438,7 +442,7 @@ def main():
         subject_rgb.save(subject_path)
         subject_name = upload(subject_path, subject_path.stem)
         for seed in pending:
-            run_one(job, key, target, cfg, data, seed, args.denoise, args.size, subject_name, style_names, mode, tolerance, palette, palette_strength)
+            run_one(job, key, target, cfg, data, seed, target_denoise, args.size, subject_name, style_names, mode, tolerance, palette, palette_strength)
 
 
 if __name__ == '__main__':

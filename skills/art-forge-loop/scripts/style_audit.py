@@ -5,8 +5,12 @@
         --out work/forge/<job>/style-audit.json \
         --repeat 'card|ticket;work/forge/a/style/card__ticket/s1007.png;work/forge/b/style/card__ticket/s1007.png'
 
-Reads JOB/job.json, the target inits and every style/<target>/s<seed>.png
-(or the newest if there are several). It reports, per target:
+Reads JOB/job.json, the target inits and either the wired `asset` path when a
+target declares one, or every style/<target>/s<seed>.png (newest if several).
+A wired asset must have the init's exact dimensions; its alpha is compared
+directly at that size. A target marked `"bleed": true` is allowed to touch the
+canvas edge (full-bleed frames); other targets must keep a positive margin.
+It reports, per target:
 
   silhouette_iou  alpha agreement with the init (the style pass should be 1.0)
   edge_margin     minimum distance from visible content to the canvas edge
@@ -26,6 +30,10 @@ It is a mechanical consistency gate, not an art critic: inspect the images too.
 Defaults are calibrated for 512 px MOSS style passes:
   --min-iou .99 --min-anchor-coverage .60 --max-guide-delta-e 28
   --min-repeat-ssim .95 --max-repeat-mae .025 --max-repeat-palette-js .12
+
+Full-bleed game assets set `"bleed": true`; their edge margin is reported but
+not required to be positive. Wired assets additionally must keep the init's
+exact pixel dimensions.
 """
 import argparse
 import hashlib
@@ -262,24 +270,44 @@ def main():
     hists = []
     for key in keys:
         target = cfg['targets'][key]
-        out_dir = job / 'style' / slug(key)
-        outs = sorted(out_dir.glob('s*.png')) if out_dir.exists() else []
-        outs = [p for p in outs if not p.name.startswith('_') and '-preview' not in p.name]
-        if not outs:
-            report['checks'].append({'ok': False, 'check': f'{key}: output present'})
-            continue
-        out = outs[-1]
+        asset = target.get('asset')
+        if asset:
+            out = Path(asset)
+            if not out.is_file():
+                report['checks'].append({'ok': False, 'check': f'{key}: wired asset present ({asset})'})
+                continue
+        else:
+            out_dir = job / 'style' / slug(key)
+            outs = sorted(out_dir.glob('s*.png')) if out_dir.exists() else []
+            outs = [p for p in outs if not p.name.startswith('_') and '-preview' not in p.name]
+            if not outs:
+                report['checks'].append({'ok': False, 'check': f'{key}: output present'})
+                continue
+            out = outs[-1]
         with Image.open(out) as out_im:
             out_img = out_im.convert('RGBA')
-        subj, alpha, placement = prepare_init(target['init'], out_img.width)
-        oa = alpha_mask(out_img)
-        sa = np.asarray(alpha) > 127
+        if asset:
+            init_img = Image.open(target['init']).convert('RGBA')
+            if out_img.size != init_img.size:
+                report['checks'].append({
+                    'ok': False,
+                    'check': f'{key}: asset dimensions {out_img.size} match init {init_img.size}',
+                })
+                continue
+            oa = alpha_mask(out_img)
+            sa = alpha_mask(init_img)
+            placement = (0, 0, out_img.width, out_img.height)
+        else:
+            subj, alpha, placement = prepare_init(target['init'], out_img.width)
+            oa = alpha_mask(out_img)
+            sa = np.asarray(alpha) > 127
         iou = float((oa & sa).sum() / max((oa | sa).sum(), 1))
         boxes = [b.get('box') if isinstance(b, dict) else b for b in target.get('style_protect', [])]
-        # Convert style_protect boxes to plain box fractions for blank_std.
         entry = stats(out_img, guide_palette)
         entry.update({
             'path': str(out),
+            'asset': bool(asset),
+            'bleed': bool(target.get('bleed', False)),
             'init': target['init'],
             'anchor_coverage': anchor_coverage(np.asarray(out_img)[..., :3].astype(float)[oa], anchor_lab),
             'init_sha256': sha256(target['init']),
@@ -291,7 +319,10 @@ def main():
         entry.pop('alpha', None)
         report['targets'][key] = entry
         report['checks'].append({'ok': iou >= args.min_iou, 'check': f'{key}: silhouette IoU {iou:.4f} >= {args.min_iou}'})
-        report['checks'].append({'ok': entry['edge_margin'] > 0, 'check': f'{key}: edge margin {entry["edge_margin"]}px > 0'})
+        report['checks'].append({
+            'ok': entry['edge_margin'] >= 0 if entry['bleed'] else entry['edge_margin'] > 0,
+            'check': f'{key}: edge margin {entry["edge_margin"]}px {"allowed (full bleed)" if entry["bleed"] else "> 0"}',
+        })
         if entry['anchor_coverage'] is not None:
             report['checks'].append({'ok': entry['anchor_coverage'] >= args.min_anchor_coverage,
                                      'check': f'{key}: shared-palette coverage {entry["anchor_coverage"]:.3f} >= {args.min_anchor_coverage}'})

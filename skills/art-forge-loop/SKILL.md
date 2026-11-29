@@ -216,7 +216,24 @@ The default `region` mode grows each box through the init's own flat plate colou
 
 Outputs go to `<job>/style/<target>/s<seed>.png` (RGBA) with a `-preview.png`. The tool never edits `picks.json` or `approvals.json`, and refuses to overwrite an existing output. Review every result: it is reference-conditioned generation plus a deterministic protection composite, **not automatic style transfer or a consistency guarantee**. Internal details can still change, and seams can appear where the generated art's layout differs from the protected area. Use the sheet/contact-sheet review and keep only the results that improve the art.
 
-**Denoise and seed consistency:** 0.65 gives a stronger restyle; 0.55 preserved delicate internal geometry better in a controlled six-image HUD test (three shapes, two seeds, same refs). At 0.65 one seed drifted in a panel crest and a medallion center; the 0.55 panel crest stayed clean. Prefer 0.55 when the frame, crest or emblem is complex, then compare both before committing. Generate two seeds, judge them, and use **one seed family across the whole set**; the composite guarantees silhouette and plate preservation but does not guarantee identical internal detail between seeds.
+### 2b-export. Make a style result game-ready
+
+The style pass uses a square work canvas and fits the subject inside it. Game assets usually have their own aspect ratio and may be full-bleed, so do not copy the square result straight into the game. Add the real destination to the target and export with the skill:
+
+```json
+"card|ticket": {
+  "init": "art/forging/ui/init/card.png",
+  "asset": "public/art/ui/card.png"
+}
+```
+
+```bash
+python <skill>/scripts/style_export.py work/forge/<job> --seed 1007 --force
+```
+
+The exporter crops the generated content to its visible pixels, resizes it to the init's visible content size, pastes it at the init's alpha bounding box, and applies the init alpha exactly. The wired file therefore has the original path's dimensions and silhouette, not the square canvas. A target `seed` is honoured by the exporter. It refuses to overwrite without `--force`, and writes `JOB/exported.json` with the source/style hashes, dimensions, seed and the style-pass metadata. A partial export merges into that report instead of erasing other targets. For a repeat export, pass `--asset-dir` so the second copy gets its own paths and the original game files are untouched. Review the exported file at its real size, not only the square preview.
+
+**Denoise and seed consistency:** 0.65 gives a stronger restyle; 0.55 preserved delicate internal geometry better in a controlled six-image HUD test (three shapes, two seeds, same refs). At 0.65 one seed drifted in a panel crest and a medallion center; the 0.55 panel crest stayed clean. Prefer 0.55 when the frame, crest or emblem is complex, then compare both before committing. A target can override the command's denoise and seed with `"denoise": 0.68` and `"seed": 2007`; this is useful when one simple filled shape needs a stronger material pass without moving the rest of the family's seed. Generate two seeds, judge them, and use **one seed family across the whole set**; the composite guarantees silhouette and plate preservation but does not guarantee identical internal detail between seeds.
 
 On the 6 GB reference laptop, one 512 px seed took about 3.5 minutes and sampled around 5 GiB total GPU use including the desktop (validation peaks: 4,958-5,022 MiB). Follow the GPU safety rules, one image at a time. Attach the generated image to a full asset or use it as a concept reference for 3D work; do not claim it is production-ready before inspecting the cutout and edges.
 
@@ -242,11 +259,13 @@ python <skill>/scripts/style_audit.py work/forge/<job> \
 ```
 
 The gate requires:
-- `silhouette_iou >= 0.99` against every init and `edge_margin > 0` (nothing clipped);
+- `silhouette_iou >= 0.99` against every init and `edge_margin > 0` (nothing clipped) for isolated assets;
 - shared-palette coverage `>= 0.60` and mean guide colour distance `<= 28` Lab;
 - for the repeat pair, `MAE <= 0.025`, `SSIM >= 0.95`, and palette JS `<= 0.12`.
 
-`style-audit.json` also reports palette JS, luminance, saturation, edge density and protected-plate std. Those are diagnostics, not pass/fail: a line icon is mostly bright strokes, and a plaque is mostly dark face, so equal area coverage is not the goal. A kit can share a palette while different materials occupy different amounts of each piece.
+Full-bleed game frames legitimately touch the canvas edge. Mark those targets `"bleed": true`; the audit then reports the zero margin instead of rejecting it, while the alpha IoU still catches clipping. Do not use `bleed` for a free-floating icon that should have breathing room.
+
+When a target has an `asset`, the same audit reads the **wired game file** instead of a scratch style output. It requires the asset to have the init's exact dimensions and compares alpha at that size. This is the project-facing check; set `asset` paths after `style_export.py` and run the audit again before wiring. `style-audit.json` also reports palette JS, luminance, saturation, edge density and protected-plate std. Those are diagnostics, not pass/fail: a line icon is mostly bright strokes, and a plaque is mostly dark face, so equal area coverage is not the goal. A kit can share a palette while different materials occupy different amounts of each piece.
 4. **Repeat proof:** copy the job to a fresh directory, keep the same init, guide, prompt, seed, size, denoise and palette, and run one target again. Every output's `s<seed>.json` records the init, guide and prompt SHA-256; identical hashes plus the same parameters mean identical inputs. Compare the two files with `--repeat`.
 
 If the audit fails, do not loosen the gate silently. Look at the actual sheet, then fix the shared palette, the prompt, the protection boxes, or the seed family, and rerun the affected assets. The audit catches drift, clipping and unstable reruns; it cannot judge composition or taste, so still inspect every result at full size.
