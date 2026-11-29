@@ -98,25 +98,48 @@ real map set:
    low mesh to the game budget. Keep a higher-resolution aligned copy of the
    same generation (60k target is enough at this scale) as the normal/AO bake
    source. Preserve the prepared low GLB before installing any baked version.
-3. **Unwrap once.** Smart UV Project at 66 degrees with a 0.006 island margin,
-   then `uv.pack_islands(margin=0.002)`. Delete the donor `FrontUV` before
-   export so the shipped GLB has exactly one real game UV set. Require UV
-   coverage above 0.2 in the asset audit.
-4. **Bake the set** with `bake_game_maps.py`: 1024 base color (JPEG), 1024
-   tangent normal (PNG), 512 AO and 512 roughness (JPEG), then assemble one
+3. **Unwrap with measured candidates, not one guessed angle.** Keep the
+   prepared low's donor UV untouched as `FrontUV`, then try the six pack
+   families on the real game UV: Smart UV at 66 and 89 degrees, each with and
+   without `average_islands_scale`, plus two dense pack-only passes
+   (island margin 0.004/pack 0.0005 and island margin 0.003/pack 0.001).
+   `uv.pack_islands` is always `rotate=True, scale=True`; averaged candidates
+   use `CONCAVE` and a 0.001 pack margin. Keep the candidate with the largest
+   measured UV footprint; record every candidate's coverage in the bake
+   receipt. Averaged islands are the default and equalise texel density; a
+   pack-only candidate is allowed only as a reviewed exception for flat,
+   lattice or dense hard-surface meshes where it materially wins (the receipt
+   keeps the averaged alternative). Delete the donor `FrontUV` before export
+   so the shipped GLB has exactly one real game UV set.
+   **Measured result on the 46-asset carnival set:** coverage rose from
+   0.244-0.884 to 0.446-0.933 and every asset's texel density strictly
+   improved. The audit floor is now **0.42**, with the nine pack-only
+   exceptions listed by name and reason in the style audit.
+4. **Bake the set** with `bake_game_maps.py`: **2048 base color (JPEG), 2048
+   tangent normal (PNG), 1024 AO and 1024 roughness (JPEG)**, then assemble one
    Principled material and export with `export_morph=True` so baked `Idle`
    clips survive. Use the authored concept/atlas as the color donor, a small
    low-frequency carnival-palette overlay, and no flat top-face material.
+   **Measured ceiling on the target machine:** 2048 took 14-16 s and
+   1.1-1.2 GB peak per prop and produced 4.3-9.9 MB GLBs; 4096 took 38.5 s,
+   4.26 GB and produced a 12.36 MB GLB (projected ~570 MB for 46 assets), so
+   2048 is the highest practical setting. Keep the 60k high mesh at 64 voxel
+   cells: a 120k cap produced no extra triangles on shop/booth/soul-jar, and
+   128 cells took 68 s / 8.26 GB and visibly noisier normals. Record the
+   rejected settings and their real numbers next to the chosen one.
 5. **Never re-bake a baked GLB.** Its base map is already palette-mapped and
    the next bake compounds the palette into orange/teal speckle. Always bake
    from the preserved pre-map low (or from the original prepared asset), not
    from `public/art/models`.
 6. **Gate the map set, not just the GLB.** The 3D audit must parse
    `baseColorTexture`, `normalTexture`, `occlusionTexture` and
-   `metallicRoughnessTexture`, compute UV coverage from `TEXCOORD_0`, and hash
-   every baked map. The style audit must check the baked base map's saturation
-   and luma as well as its palette coverage. A GLB with only a 64 px embedded
-   texture is not a material pass.
+   `metallicRoughnessTexture`, gate 2048/2048/1024/1024 minimums, compute UV
+   coverage from `TEXCOORD_0` at the 0.42 floor, and hash every baked map. The
+   style audit must compare every asset against its previous UV receipt
+   (coverage and texel density must both strictly improve), check the baked
+   base map's saturation and luma as well as its palette coverage, and reject a
+   non-averaged pack that is not in the documented exception ledger. A GLB with
+   only a 64 px embedded texture is not a material pass.
 
 Do not use `rembg` on an opaque plate if the renderer can emit alpha: it is much
 slower and it still leaves the margin/bbox problem. Keep the raw generation page
@@ -294,7 +317,7 @@ style audit is for painted plates; keep the 3D/sprite gate separate.
 | `bin/hi3d_sheet.py` | Pillow: concept / before / sculpt / after sheet |
 | `bin/prepare_concept_texture.py` | CPU: crop, shadow-remove, alpha-bleed and seal a cut-out into an opaque front-planar texture |
 | `bin/prepare_game_mesh.py` | Blender: decimate, floor/fit, front-planar donor UV/texture, export the pre-map game GLB |
-| `bin/bake_game_maps.py` | Blender: Smart-UV unwrap, bake base/AO/normal/roughness, assemble PBR material, export GLB with `Idle` |
+| `bin/bake_game_maps.py` | Blender: adaptive Smart-UV pack (six candidates), bake 2048 base/normal + 1024 AO/roughness, assemble PBR material, export GLB with `Idle` |
 | `bin/bake_idle_morph.py` | Blender: add a baked looping Idle shape key to a single-mesh prepared GLB |
 | `bin/reskin_game_glb.py` | Blender: replace a prepared GLB's embedded concept texture while preserving animations |
 | `bin/render_sprite_sheet.py` | Blender: deterministic orthographic frame loop from a prepared GLB |

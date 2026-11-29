@@ -1,9 +1,5 @@
 """UV-unwrap and bake a real PBR map set onto a game-budget GLB.
 
-Keep the prepared pre-map GLB: baking from an already-baked GLB re-samples its
-palette-mapped base texture and compounds the speckle. Always bake from the
-preserved pre-map asset.
-
 Inputs are the cleaned TRELLIS low mesh and an aligned higher-resolution
 version of the same generation. The baked color still uses the authored
 concept as its color donor, but it is projected in 3D and baked through the
@@ -36,14 +32,20 @@ def sha(path: Path) -> str:
 def args():
     argv = sys.argv[sys.argv.index('--') + 1:]
     if len(argv) < 6:
-        raise SystemExit('usage: low high concept out mapsdir report')
+        raise SystemExit('usage: low high concept out mapsdir report [--base N --normal N --ao N --roughness N]')
     paths = [Path(v) if Path(v).is_absolute() else ROOT / v for v in argv[:5]]
-    return paths + [Path(argv[5])]
-
-
-def image_size(name: str) -> int:
-    # Base and tangent normal carry the authored read; AO/roughness are cheaper.
-    return 1024 if name in ('base', 'normal') else 512
+    path_args = paths + [Path(argv[5])]
+    sizes = {'base': 2048, 'normal': 2048, 'ao': 1024, 'roughness': 1024}
+    rest = argv[6:]
+    while rest:
+        key = rest.pop(0)
+        if key not in ('--base', '--normal', '--ao', '--roughness') or not rest:
+            raise SystemExit(f'bad bake option {key!r}')
+        name = {'--base': 'base', '--normal': 'normal', '--ao': 'ao', '--roughness': 'roughness'}[key]
+        sizes[name] = int(rest.pop(0))
+        if sizes[name] not in (256, 512, 1024, 2048, 4096):
+            raise SystemExit(f'unsupported {name} size {sizes[name]}')
+    return path_args, sizes
 
 
 def make_image(name: str, size: int):
@@ -51,6 +53,16 @@ def make_image(name: str, size: int):
     img.generated_color = (0.5, 0.5, 1.0, 1.0)
     img.file_format = 'PNG'
     return img
+
+
+def surface_area(obj) -> float:
+    me = obj.data
+    me.calc_loop_triangles()
+    total = 0.0
+    for tri in me.loop_triangles:
+        a, b, c = (me.vertices[i].co for i in tri.vertices)
+        total += (b - a).cross(c - a).length * 0.5
+    return total
 
 
 def uv_coverage(obj) -> float:
@@ -244,7 +256,7 @@ def final_material(obj, maps: dict[str, dict], images: dict[str, object]):
 
 
 def main():
-    low, high, concept, out, maps_dir, report_path = args()
+    (low, high, concept, out, maps_dir, report_path), sizes = args()
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.ops.import_scene.gltf(filepath=str(low))
     meshes = [o for o in bpy.context.scene.objects if o.type == 'MESH']
@@ -271,20 +283,60 @@ def main():
     for loop in me.loops:
         front_uv.data[loop.index].uv = old_uv.data[loop.index].uv
     me.uv_layers.active = old_uv
-    bpy.ops.object.mode_set(mode='EDIT')
-    bpy.ops.mesh.select_all(action='SELECT')
-    bpy.ops.uv.smart_project(angle_limit=math.radians(66), island_margin=0.006, area_weight=0.0, correct_aspect=True, scale_to_bounds=True)
-    bpy.ops.uv.pack_islands(rotate=True, margin=0.002)
-    bpy.ops.object.mode_set(mode='OBJECT')
+    def uv_candidate(angle: float, average: bool, margin: float, shape: str | None,
+                     island_margin: float = 0.006):
+        bpy.ops.object.mode_set(mode='OBJECT')
+        bpy.context.view_layer.objects.active = obj
+        obj.select_set(True)
+        bpy.ops.object.mode_set(mode='EDIT')
+        bpy.ops.mesh.select_all(action='SELECT')
+        bpy.ops.uv.smart_project(
+            angle_limit=math.radians(angle), island_margin=island_margin,
+            area_weight=0.0, correct_aspect=True, scale_to_bounds=True,
+        )
+        if average:
+            bpy.ops.uv.select_all(action='SELECT')
+            bpy.ops.uv.average_islands_scale()
+        if shape:
+            bpy.ops.uv.pack_islands(rotate=True, margin=margin, scale=True, shape_method=shape)
+        else:
+            bpy.ops.uv.pack_islands(rotate=True, margin=margin)
+        bpy.ops.object.mode_set(mode='OBJECT')
+        return uv_coverage(obj)
+
+    # Try the known-good packing families and keep the best footprint. The
+    # averaged variants equalise texel density; sparse bar/lattice meshes can
+    # pack better without averaging, so record which family was chosen.
+    candidates = {
+        'baseline_66': uv_candidate(66, False, 0.002, None),
+        'average_66': uv_candidate(66, True, 0.001, 'CONCAVE'),
+        'baseline_89': uv_candidate(89, False, 0.002, None),
+        'average_89': uv_candidate(89, True, 0.001, 'CONCAVE'),
+        'dense_pack_66': uv_candidate(66, False, 0.0005, None, island_margin=0.004),
+        'dense_pack_66_p001': uv_candidate(66, False, 0.001, None, island_margin=0.003),
+    }
+    best_name = max(candidates, key=candidates.get)
+    selected_angle = 89 if '89' in best_name else 66
+    selected_average = best_name.startswith('average')
+    selected_margin = 0.001 if selected_average else 0.002
+    if best_name == 'dense_pack_66':
+        selected_margin = 0.0005
+    elif best_name == 'dense_pack_66_p001':
+        selected_margin = 0.001
+    selected_island_margin = 0.004 if best_name == 'dense_pack_66' else (0.003 if best_name == 'dense_pack_66_p001' else 0.006)
+    # Re-run the selected candidate so the active UVs match the recorded choice.
+    coverage = uv_candidate(selected_angle, selected_average, selected_margin,
+                            'CONCAVE' if selected_average else None,
+                            island_margin=selected_island_margin)
     me.uv_layers.active = me.uv_layers.get('UVMap') or me.uv_layers[-1]
-    coverage = uv_coverage(obj)
+    surface = surface_area(obj)
+    texel_density = math.sqrt(coverage * sizes['base'] ** 2 / max(surface, 1e-9))
 
     maps_dir.mkdir(parents=True, exist_ok=True)
     images = {}
     map_rows = {}
     for name in ('base', 'ao', 'normal', 'roughness'):
-        size = image_size(name)
-        images[name] = make_image(name, size)
+        images[name] = make_image(name, sizes[name])
     mat, nt, bsdf, target = make_material(obj, concept, images)
 
     bpy.context.scene.render.engine = 'CYCLES'
@@ -338,6 +390,13 @@ def main():
         'concept': str(concept), 'concept_sha256': sha(concept) if concept.is_file() else None,
         'output': str(out), 'output_sha256': sha(out),
         'uv_coverage': round(coverage, 5),
+        'uv_candidates': {k: round(v, 5) for k, v in candidates.items()},
+        'uv_pack': best_name,
+        'uv_island_margin': selected_island_margin,
+        'uv_texel_density_equalised': selected_average,
+        'surface_area': round(surface, 6),
+        'texel_density': round(texel_density, 5),
+        'map_sizes': sizes,
         'maps': map_rows,
         'map_set': True,
         'uv_layer': me.uv_layers.active.name,
