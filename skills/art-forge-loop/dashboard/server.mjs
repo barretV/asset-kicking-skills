@@ -216,7 +216,7 @@ const comfy = { online: false, running: [], pending: [], recent: [], avgMs: null
 async function getJSON(url, ms = 2500) {
   const ac = new AbortController();
   const t = setTimeout(() => ac.abort(), ms);
-  try { const r = await fetch(url, { signal: ac.signal }); return r.ok ? await r.json() : null; } finally { clearTimeout(t); }
+  try { const r = await fetch(url, { signal: ac.signal }); if (!r.ok) { await r.body?.cancel(); return null; } return await r.json(); } finally { clearTimeout(t); }
 }
 function describePrompt(item) {
   // queue item: [number, prompt_id, graph, extra, outputs]
@@ -263,13 +263,34 @@ async function pollComfy() {
 }
 // Websocket: ComfyUI only sends step progress / previews to the client that queued the prompt (or to all when
 // it was queued without a client_id), so this is a bonus, not the source of truth.
+// Exactly one socket and at most one pending reconnect: a failed connect fires BOTH error and close, and
+// scheduling a retry from each doubled the sockets every 10 s while ComfyUI was down (16k sockets, WinError 10055).
+let wsTimer = null, wsLive = null, wsFails = 0;
+function scheduleWS() {
+  if (wsTimer) return;
+  const delay = Math.min(60000, 10000 * 2 ** Math.min(wsFails++, 3)); // 10, 20, 40, 60 s
+  wsTimer = setTimeout(() => { wsTimer = null; connectWS(); }, delay);
+  wsTimer.unref?.();
+}
 function connectWS() {
-  if (typeof WebSocket === 'undefined') return;
+  if (typeof WebSocket === 'undefined' || wsLive) return;
   let ws;
-  try { ws = new WebSocket(COMFY.replace(/^http/, 'ws') + '/ws?clientId=forge-dash-' + process.pid); } catch { return setTimeout(connectWS, 10000); }
+  try { ws = new WebSocket(COMFY.replace(/^http/, 'ws') + '/ws?clientId=forge-dash-' + process.pid); } catch { return scheduleWS(); }
+  wsLive = ws;
   ws.binaryType = 'arraybuffer';
-  ws.onopen = () => { comfy.ws = true; };
-  ws.onclose = ws.onerror = () => { comfy.ws = false; try { ws.close(); } catch {} setTimeout(connectWS, 10000); };
+  ws.onopen = () => { comfy.ws = true; wsFails = 0; };
+  let ended = false;
+  const end = () => {
+    if (ended) return;
+    ended = true;
+    comfy.ws = false;
+    ws.onopen = ws.onclose = ws.onerror = ws.onmessage = null;
+    try { ws.close(); } catch {}
+    if (wsLive === ws) wsLive = null;
+    scheduleWS();
+  };
+  ws.onclose = end;
+  ws.onerror = end;
   ws.onmessage = (ev) => {
     if (typeof ev.data === 'string') {
       try {
@@ -385,7 +406,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (u.pathname === '/comfy/view') {
       const qs = new URLSearchParams({ filename: u.searchParams.get('filename') || '', subfolder: u.searchParams.get('subfolder') || '', type: u.searchParams.get('type') || 'output' });
-      const r = await fetch(`${COMFY}/view?${qs}`);
+      const r = await fetch(`${COMFY}/view?${qs}`, { signal: AbortSignal.timeout(5000) });
       if (!r.ok) return send(res, r.status, 'comfy view failed');
       return send(res, 200, Buffer.from(await r.arrayBuffer()), r.headers.get('content-type') || 'image/png', { 'cache-control': 'max-age=300' });
     }
@@ -403,5 +424,6 @@ server.listen(PORT, HOST, () => {
   console.log(`  root  ${ROOT}\n  lanes ${lanes().map((l) => l.lane).join(', ')}\n  lock  ${LOCK}\n  comfy ${COMFY}`);
 });
 connectWS();
-setInterval(tick, TICK_MS);
+let ticking = false; // never overlap polls when ComfyUI is slow to answer
+setInterval(async () => { if (ticking) return; ticking = true; try { await tick(); } catch {} finally { ticking = false; } }, TICK_MS);
 pollComfy();
