@@ -19,6 +19,24 @@ from PIL import Image, ImageDraw
 HERE = Path(__file__).resolve().parent
 BUILD = HERE / 'build_sprite_sheet.py'
 TEXTURE = HERE / 'prepare_concept_texture.py'
+SKILL = HERE.parent / 'SKILL.md'
+
+
+class GameStackContractTest(unittest.TestCase):
+    """The skill must not hand game assets to a different render stack."""
+
+    def test_skill_requires_three_r3f_postprocessing(self):
+        text = SKILL.read_text(encoding='utf-8')
+        heading = '## Game render stack (required)'
+        self.assertIn(heading, text)
+        section = text.split(heading, 1)[1].split('\n## ', 1)[0]
+        self.assertIn('must render with', section)
+        self.assertIn('**Three.js**', section)
+        self.assertIn('**React Three Fiber**', section)
+        self.assertIn('**`@react-three/postprocessing`**', section)
+        self.assertIn('`EffectComposer`', section)
+        self.assertIn('linked **and used**', section)
+        self.assertNotIn('optional', section.lower())
 
 
 class SpriteSheetTest(unittest.TestCase):

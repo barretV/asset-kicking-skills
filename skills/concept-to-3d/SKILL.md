@@ -82,6 +82,25 @@ Toon-shading rules learned the hard way:
 
 **Hybrid (best read so far):** keep the cleaned sculpt's body for its mass and rebuild the parts that carry the read as clean geometry: the head from ellipsoids in a head-local frame, armour plates as Voronoi slabs with bevels over a glowing under-layer, claws and crystals as faceted tubes. Copy skin weights from the nearest body vertex, keep hard parts rigid on their bone, and drop loose vertices after decimating.
 
+## Game render stack (required)
+
+Every game this skill ships a 3D prop or animated asset into **must render with
+the Three.js stack**. These are requirements, not suggestions:
+
+- **Three.js** (`three`) for the scene, cameras, `GLTFLoader`, materials and render targets.
+- **React Three Fiber** (`@react-three/fiber`) for the React canvas and scene graph.
+- **`@react-three/postprocessing`** with **`postprocessing`** for one live
+  `EffectComposer` in the render path.
+
+Keep the composer enabled: the shipped game must render its frames through the
+composer's effect passes, not through a direct `gl.render(scene, camera)` path
+and not with the effects removed. Treat a removed composer, a bypassed effect
+pass, or a substituted 2D renderer (PixiJS, a plain canvas loop, CSS filters in
+place of the post stack) as a regression, not as a fix. A valid handoff proves
+that a WebGL effect shader containing the game's effects was linked **and used**
+for a drawn frame, alongside the canvas mounting and all shipped assets loading
+without console errors.
+
 ## 4. Ship a game target: GLB prop or animated HUD sprite (CPU)
 
 The same refined sculpt can become two kinds of real game file. Both passes are
@@ -136,8 +155,8 @@ consume the JSON directly (a CSS vertical strip uses `background-size: 100%
 
 Run the composer and texture contract tests on CPU with
 `python -m unittest bin.test_game_pipeline -v` (sheet dimensions, metadata,
-grid layout, missing-frame failure, opaque texture shadow removal and
-byte-identical repeats).
+grid layout, missing-frame failure, opaque texture shadow removal,
+byte-identical repeats, and the required Three.js render-stack contract).
 
 **Verify before wiring:** run the project's audit against the *shipped* paths,
 not the frames. A useful gate checks the GLB parses as glTF 2.0, has the
