@@ -1,6 +1,6 @@
 ---
 name: concept-to-3d
-description: Turn a 2D concept into a 3D model locally - MOSS concept (art-forge-loop), TRELLIS.2 image-to-3D in ComfyUI, optional Hi3D refine to a detailed sculpt, then measure it against your Blender model or clean it into a game mesh, rig and verify with blender-anim. Use when asked to make a 3D creature, prop or character from a concept, to get a sculpt to model against, or to check a model's proportions against its concept art.
+description: Turn a 2D concept into a 3D model locally - MOSS concept (art-forge-loop), TRELLIS.2 image-to-3D in ComfyUI, optional Hi3D refine to a detailed sculpt, then measure it against your Blender model or clean it into a game mesh and deterministic animated sprite sheet. Use when asked to make a 3D creature, prop, character or animated HUD asset from a concept, or to check a model's proportions against its concept art.
 metadata:
   category: gamedev
   tools: comfyui, blender, python
@@ -82,6 +82,59 @@ Toon-shading rules learned the hard way:
 
 **Hybrid (best read so far):** keep the cleaned sculpt's body for its mass and rebuild the parts that carry the read as clean geometry: the head from ellipsoids in a head-local frame, armour plates as Voronoi slabs with bevels over a glowing under-layer, claws and crystals as faceted tubes. Copy skin weights from the nearest body vertex, keep hard parts rigid on their bone, and drop loose vertices after decimating.
 
+## 4. Ship a game target: GLB prop or animated HUD sprite (CPU)
+
+The same refined sculpt can become two kinds of real game file. Both passes are
+deterministic and write a JSON receipt with every input hash.
+
+**A. 3D prop (GLB).** Use a prepared game mesh when the game has a real
+`GLTFLoader` path; do not substitute a flat billboard.
+```bash
+blender -b --factory-startup --python-exit-code 1 \
+  -P <skill>/bin/prepare_game_mesh.py -- sculpt.glb public/art/models/prop.glb \
+  art/source/prop-concept.png --max-tris 24000 --height 2.4 \
+  --report art/build/prop.json
+```
+It decimates on import (Hi3D 512 outputs are still 1-2M triangles; never feed
+the 23M coarse mesh to a decimator), floors and centres the object, fits an
+exact height, creates a front-planar UV, binds the painted concept as an
+embedded sRGB texture, validates the mesh, and exports one GLB. `+Z` is the
+painted front and `+Y` is up after the glTF export. In Three.js, yaw the model
+toward the actual camera (a camera on +X/+Z needs about `Math.PI / 4`) and put
+the inverse-hull outline in the renderer.
+
+**B. Animated HUD sprite.** Render real geometry as a short, deterministic loop,
+then compose the sheet and timing metadata the game reads.
+```bash
+blender -b --factory-startup --python-exit-code 1 \
+  -P <skill>/bin/render_sprite_sheet.py -- art/build/prop.glb \
+  art/build/frames --frames 8 --fps 12 --anim glitch --size 128 --view front
+python <skill>/bin/build_sprite_sheet.py art/build/frames \
+  public/art/ui/prop-idle.png art/ui/prop-idle.json \
+  --frames 8 --fps 12 --outline 3 --sheet-url art/ui/prop-idle.png \
+  --source art/build/prop.glb
+```
+`render_sprite_sheet.py` uses an orthographic front camera, transparent film,
+the baked concept as emission (so lighting cannot drift the palette), and
+looping authored transforms. `build_sprite_sheet.py` derives the dark outline
+from alpha, defaults to a 1-column vertical strip, and writes `columns`, `rows`,
+`frames`, `fps`, `duration`, frame/sheet hashes and the source hash. A game can
+consume the JSON directly (a CSS vertical strip uses `background-size: 100%
+<rows*100>%` and advances one row per frame).
+
+Run the composer contract test on CPU with
+`python -m unittest bin.test_game_pipeline -v` (sheet dimensions, metadata,
+grid layout, missing-frame failure and a byte-identical repeat).
+
+**Verify before wiring:** run the project's audit against the *shipped* paths,
+not the frames. A useful gate checks the GLB parses as glTF 2.0, has the
+expected triangle budget/height/embedded texture, checks every sprite frame's
+alpha, silhouette IoU, motion and loop seam, and compares the shipped file
+against an independently produced repeat for byte identity. Make that gate
+exit non-zero by pointing it at
+a deliberately blank or truncated copy, then restore it. The `art-forge-loop`
+style audit is for painted plates; keep the 3D/sprite gate separate.
+
 ## Licences (outputs)
 - **TRELLIS.2:** MIT. **BiRefNet:** MIT. **DINOv3** (TRELLIS.2's image encoder): Meta's DINOv3 License, commercial use allowed; used locally, never redistributed.
 - **Hi3D:** Hi3D Open License 1.0. Commercial use is allowed. Meshes you generate are yours to sell with **no** "Powered by Hi3D" notice and no scale licence, as long as you ship meshes and not Hi3D weights or code. If you build Hi3D itself into a product or service, its branding rule and the 200k MAU / USD 1M per month threshold apply. Read the full text before shipping.
@@ -106,3 +159,7 @@ Toon-shading rules learned the hard way:
 | `bin/hi3d_measure.py` | CPU: named mass sizes, model vs sculpt |
 | `bin/hi3d_render.py` | Blender Cycles on the CPU: clay renders in the model's frame |
 | `bin/hi3d_sheet.py` | Pillow: concept / before / sculpt / after sheet |
+| `bin/prepare_game_mesh.py` | Blender: decimate, floor/fit, front-planar UV, embed painted texture, export game GLB |
+| `bin/render_sprite_sheet.py` | Blender: deterministic orthographic frame loop from a prepared GLB |
+| `bin/build_sprite_sheet.py` | Pillow: alpha outline, vertical/grid sheet, timing + hash metadata |
+| `bin/test_game_pipeline.py` | CPU unittest for sheet size, metadata, grid layout and byte-identical repeat |
