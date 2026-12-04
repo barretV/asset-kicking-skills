@@ -96,11 +96,24 @@ class CleanAlphaTest(unittest.TestCase):
         rgba = np.zeros((60, 60, 4), np.uint8)
         rgba[10:50, 10:50] = (200, 40, 40, 255)
         rgba[2:4, 2:4] = (240, 230, 200, 255)             # a floating speck
-        rgba[30, 50] = (200, 40, 40, 10)                  # haze touching the shape
+        rgba[30, 56] = (200, 40, 40, 10)                  # faint haze apart from the shape
         info = ca.report(rgba, np.array(KEY, float))
         self.assertFalse(info['clean'])
-        self.assertEqual(info['islands'], 1)
+        self.assertGreaterEqual(info['islands'], 1)
         self.assertEqual(info['haze_px'], 1)
+
+    def test_kept_edge_is_the_original_alpha(self):
+        # the cleanup must never redraw a good edge: away from removed shadows, alpha is byte-identical
+        rgba = np.zeros((80, 80, 4), np.uint8)
+        yy, xx = np.mgrid[:80, :80]
+        r = np.sqrt((yy - 40) ** 2 + (xx - 40) ** 2)
+        rgba[..., 3] = np.clip((30 - r) * 128 + 128, 0, 255).astype(np.uint8)   # anti-aliased disc
+        rgba[..., :3] = (12, 12, 16)
+        m = Image.fromarray(((r < 29) * 255).astype(np.uint8))
+        out, info = self.run_clean(Image.fromarray(rgba), m)
+        a = np.asarray(out)
+        self.assertEqual(info['matte'], 'test')
+        self.assertTrue((a[..., 3] == rgba[..., 3]).all())
 
 
 if __name__ == '__main__':

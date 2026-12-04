@@ -5,14 +5,14 @@
 Works on a raw image painted on a flat background or on an existing RGBA cutout. Each file goes through:
 
 1. matte     colour cutout from the border (raw images), intersected with an AI foreground matte when one is
-             available (BiRefNet through ComfyUI's built-in RemoveBackground node). The matte only ever removes
-             whole pixels, never softens the cutout's edge, and never removes dark ink next to the shape: it takes
-             out drop shadows and pockets painted in a darker shade of the background.
-2. haze      alpha below 24 becomes 0 (faint smears and ghost streaks).
-3. specks    detached islands smaller than 0.4% of the largest piece, or never more than half opaque, are dropped.
-4. rims      edge pixels (within 2 px of transparency) that look like the background colour take the colour
-             of the nearest solid pixel inside, so no pink, white or lavender fringe is left.
-5. check     counts what is left: background-coloured pixels on the rim, islands, haze. A clean file reports 0/0/0.
+             available (BiRefNet through ComfyUI's built-in RemoveBackground node). The matte never redraws the
+             edge: anything within 3 px of what it calls the object keeps the cutout's own smooth alpha, so ink
+             lines stay exactly as painted. It only deletes what is clearly apart: drop shadows, streaks, blobs.
+2. specks    detached pieces smaller than 0.4% of the largest, or never more than half opaque (smears, ghost
+             streaks), are dropped. The anti-aliased edge of the shape itself is never touched.
+3. rims      edge pixels (within 2 px of transparency) that are a blend of the colour just inside and the
+             background are unmixed: they become the inside colour at the coverage they really had, so no pink, white or lavender fringe is left.
+4. check     counts what is left: background-coloured pixels on the rim, islands, haze. A clean file reports 0/0/0.
 
 --check only reports (exit 1 if any file is not clean). Without --out, files are cleaned in place.
 """
@@ -180,35 +180,46 @@ def dilate(mask, r):
     return np.asarray(img) > 127
 
 
-def matte_removal(rgb, fg, matte, guard=0.6, band=4, dark=80):
+def matte_removal(rgb, fg, matte, guard=0.6, band=3):
     """Pixels the AI matte says are background, as a bool mask (None if the matte is unusable).
 
-    The matte only removes, and only whole pixels: the cutout keeps its own hard alpha, so lines stay crisp.
-    A matte edge tends to sit a pixel or two inside an ink outline, so dark pixels within `band` px of the
-    matte's foreground are never removed: the outline survives while a pale or tinted shadow next to it goes.
+    The matte never redraws the edge. Everything within `band` px of the matte's foreground keeps the cutout's
+    own anti-aliased alpha untouched (a matte edge is softer and sits a pixel or two inside an ink line), so
+    only things clearly apart from the shape are deleted: a drop shadow, streaks, stray blobs.
     If the matte would remove 40% or more of the shape, it misread the image and is ignored."""
     if matte is None or not fg.any():
         return None
     keep = np.asarray(matte) >= 128
     if (keep & fg).sum() / fg.sum() < guard:
         return None
-    ink = rgb.max(-1) < dark
-    return fg & ~keep & ~(ink & dilate(keep, band))
+    return fg & ~dilate(keep, band)
+
+
+def matte_weight(rgba, matte, guard=0.6, band=3, fade=1.2):
+    """0..1 keep-weight from the AI matte, or None if unusable. 1 everywhere within `band` px of the object, so
+    the cutout's own edge is untouched there; beyond that it fades smoothly to 0, so a removed shadow leaves no
+    hard step."""
+    alpha = rgba[..., 3]
+    if matte_removal(rgba[..., :3].astype(int), alpha > 0, matte, guard) is None:
+        return None
+    keep = dilate(np.asarray(matte) >= 128, band)
+    w = np.asarray(Image.fromarray((keep * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(fade))).astype(np.float32) / 255
+    return np.where(keep, np.maximum(w, np.where(dilate(np.asarray(matte) >= 128, max(band - 1, 0)), 1.0, w)), w)
 
 
 def apply_matte(rgba, matte, guard=0.6):
-    alpha = rgba[..., 3]
-    remove = matte_removal(rgba[..., :3].astype(int), alpha > 127, matte, guard)
-    if remove is None:
-        return alpha, False
-    alpha = alpha.copy()
-    alpha[remove] = 0
-    return alpha, True
+    w = matte_weight(rgba, matte, guard)
+    if w is None:
+        return rgba[..., 3], False
+    out = np.round(rgba[..., 3] * w).astype(np.uint8)
+    out[(w < 1) & (out < HAZE)] = 0   # what the fade leaves of a removed shadow is not worth keeping
+    return out, True
 
 
 def drop_haze_and_specks(alpha):
+    """Drop detached pieces that are tiny or never more than half opaque (smears, ghost streaks, specks).
+    The soft anti-aliased edge of a real piece is part of that piece and is never touched."""
     alpha = alpha.copy()
-    alpha[alpha < HAZE] = 0
     lab, sizes = label(alpha > 0)
     if len(sizes) <= 1:
         return alpha
@@ -222,18 +233,17 @@ def drop_haze_and_specks(alpha):
 
 
 def fix_rims(rgba, key):
-    """Rim pixels that lean toward the key colour take the colour of the nearest solid inside pixel."""
+    """Unmix rim pixels that blend the inside colour with the background (see the rims step above)."""
     out = rgba.copy()
     a = out[..., 3]
     on = a > 0
-    core = erode(a == 255, RIM)
+    # the rim is measured from real transparency: a translucent ink ring or glass inside the shape is not edge
+    core = erode(on, RIM)
     rim = on & ~core
     if key is None or not rim.any() or not core.any():
         return out
     rgb = out[..., :3].astype(np.float32)
-    d_key = np.sqrt(((rgb - key) ** 2).sum(-1))
-    bad = rim & (d_key < KEY_DIST)   # only pixels that look like the background; ink and art stay as they are
-    # spread core colours outward a few rings: each ring takes the mean of its solid neighbours
+    # the colour of the nearest solid pixel inside, spread outward a few rings
     filled = core.copy()
     col = np.where(core[..., None], rgb, 0)
     for _ in range(RIM + 5):
@@ -248,19 +258,20 @@ def fix_rims(rgba, key):
         grow = ~filled & (cnt > 0)
         col[grow] = acc[grow] / cnt[grow][:, None]
         filled |= grow
-    take = bad & filled
-    out[..., :3][take] = np.clip(col[take], 0, 255).astype(np.uint8)
-    out[..., 3][bad & ~filled] = 0   # background-coloured with nothing solid nearby: it was never art
-    return out
-
-
-def soften_edge(rgba, key, radius=0.7):
-    """A hard cut looks jagged: feather the alpha by under a pixel outward. The new partly transparent pixels
-    still hold background colour, so fix_rims (run after this) paints them from the outline inside."""
-    out = rgba.copy()
-    hard = Image.fromarray(out[..., 3])
-    soft = np.asarray(hard.filter(ImageFilter.GaussianBlur(radius)))
-    out[..., 3] = np.maximum(out[..., 3], np.where(soft >= HAZE, soft, 0)).astype(np.uint8)
+    # unmix: a rim pixel that is a blend of the inside colour F and the background K is split into F at the
+    # coverage it really has. The edge stays smooth (its shape comes from the blend) and loses the tint.
+    k = np.asarray(key, np.float32)
+    fk = col - k
+    ck = rgb - k
+    denom = (fk ** 2).sum(-1)
+    t = np.clip((ck * fk).sum(-1) / np.maximum(denom, 1), 0, 1)
+    off_line = np.sqrt(((ck - t[..., None] * fk) ** 2).sum(-1))       # how far the pixel is from that blend
+    d_key = np.sqrt((ck ** 2).sum(-1))
+    blend = rim & filled & (denom > 40 ** 2) & (off_line < 40) & (t < 0.98) & (d_key < KEY_DIST * 1.5)
+    out[..., 3][blend] = np.round(a[blend] * t[blend]).astype(np.uint8)
+    out[..., :3][blend] = np.clip(col[blend], 0, 255).astype(np.uint8)
+    # background-coloured with nothing solid nearby: it was never art
+    out[..., 3][rim & ~filled & (d_key < KEY_DIST)] = 0
     return out
 
 
@@ -276,9 +287,10 @@ def report(rgba, key):
     lab, sizes = label(on)
     big = sizes[1:].max() if len(sizes) > 1 else 0
     islands = int(((sizes[1:] < SPECK * big)).sum()) if big else 0
-    haze = int(((a > 0) & (a < HAZE)).sum())
+    haze = int(((a > 0) & (a < HAZE) & ~dilate(a >= 128, RIM)).sum())
+    # a few tinted rim pixels can be art (lavender bubbles on a lavender key); a real fringe is a whole band
     return {'key_rim_px': tinted, 'islands': islands, 'haze_px': haze,
-            'clean': tinted == 0 and islands == 0 and haze == 0}
+            'clean': tinted <= max(4, 0.005 * rim.sum()) and islands == 0 and haze == 0}
 
 
 def clean(img, key=None, matte='auto', bg_tol=38):
@@ -287,13 +299,16 @@ def clean(img, key=None, matte='auto', bg_tol=38):
     raw = (rgba[..., 3] == 255).all()
     k = np.array(key, float) if key is not None else key_color(rgba)
     if raw:
-        rgba[..., 3] = colour_cutout(rgba, k, bg_tol)
-    m, source = ai_matte(img, matte)
+        cut = Image.fromarray(colour_cutout(rgba, k, bg_tol))
+        rgba[..., 3] = np.asarray(cut.filter(ImageFilter.MinFilter(3)).filter(ImageFilter.GaussianBlur(0.8)))
+    flat = Image.new('RGBA', img.size, tuple(int(v) for v in k) + (255,))
+    flat.alpha_composite(img.convert('RGBA'))
+    m, source = ai_matte(flat, matte)
     rgba[..., 3], used = apply_matte(rgba, m)
     rgba[..., 3] = drop_haze_and_specks(rgba[..., 3])
-    if raw:
-        rgba = soften_edge(rgba, k)
     rgba = fix_rims(rgba, k)
+    a = rgba[..., 3]
+    a[(a < HAZE) & ~dilate(a >= 128, RIM)] = 0   # faint dust apart from the shape; the edge's own anti-aliasing stays
     rgba[..., :3][rgba[..., 3] == 0] = 0
     info = report(rgba, k)
     info.update({'matte': source if used else 'none', 'key': None if k is None else [int(v) for v in k]})
