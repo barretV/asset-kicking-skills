@@ -5,13 +5,13 @@
 Works on a raw image painted on a flat background or on an existing RGBA cutout. Each file goes through:
 
 1. matte     colour cutout from the border (raw images), intersected with an AI foreground matte when one is
-             available (BiRefNet through ComfyUI's built-in RemoveBackground node). The matte only ever removes:
-             it takes out drop shadows and pockets painted in a darker shade of the background, which colour rules
-             cannot tell from art of the same hue.
+             available (BiRefNet through ComfyUI's built-in RemoveBackground node). The matte only ever removes
+             whole pixels, never softens the cutout's edge, and never removes dark ink next to the shape: it takes
+             out drop shadows and pockets painted in a darker shade of the background.
 2. haze      alpha below 24 becomes 0 (faint smears and ghost streaks).
 3. specks    detached islands smaller than 0.4% of the largest piece, or never more than half opaque, are dropped.
-4. rims      edge pixels (partly transparent, or within 2 px of transparency) that lean toward the background
-             colour take the colour of the nearest solid pixel inside, so no pink, white or lavender fringe is left.
+4. rims      edge pixels (within 2 px of transparency) that look like the background colour take the colour
+             of the nearest solid pixel inside, so no pink, white or lavender fringe is left.
 5. check     counts what is left: background-coloured pixels on the rim, islands, haze. A clean file reports 0/0/0.
 
 --check only reports (exit 1 if any file is not clean). Without --out, files are cleaned in place.
@@ -173,18 +173,37 @@ def colour_cutout(rgba, key, tol=38):
     return np.where(bg, 0, 255).astype(np.uint8)
 
 
-def apply_matte(alpha, matte, guard=0.6):
-    """The AI matte only removes. If it would throw away 40% or more of what the cutout kept, it misread the image
-    (a drop shadow or a halo is usually 10-25%)."""
-    if matte is None:
+def dilate(mask, r):
+    img = Image.fromarray((mask * 255).astype(np.uint8))
+    for _ in range(r):
+        img = img.filter(ImageFilter.MaxFilter(3))
+    return np.asarray(img) > 127
+
+
+def matte_removal(rgb, fg, matte, guard=0.6, band=4, dark=80):
+    """Pixels the AI matte says are background, as a bool mask (None if the matte is unusable).
+
+    The matte only removes, and only whole pixels: the cutout keeps its own hard alpha, so lines stay crisp.
+    A matte edge tends to sit a pixel or two inside an ink outline, so dark pixels within `band` px of the
+    matte's foreground are never removed: the outline survives while a pale or tinted shadow next to it goes.
+    If the matte would remove 40% or more of the shape, it misread the image and is ignored."""
+    if matte is None or not fg.any():
+        return None
+    keep = np.asarray(matte) >= 128
+    if (keep & fg).sum() / fg.sum() < guard:
+        return None
+    ink = rgb.max(-1) < dark
+    return fg & ~keep & ~(ink & dilate(keep, band))
+
+
+def apply_matte(rgba, matte, guard=0.6):
+    alpha = rgba[..., 3]
+    remove = matte_removal(rgba[..., :3].astype(int), alpha > 127, matte, guard)
+    if remove is None:
         return alpha, False
-    m = np.asarray(matte).astype(np.float32) / 255
-    fg = alpha > 127
-    keep = m >= 0.5
-    if fg.sum() == 0 or (keep & fg).sum() / fg.sum() < guard:
-        return alpha, False
-    # soft: the matte's own edge, never more opaque than the cutout
-    return np.minimum(alpha, (m * 255).astype(np.uint8)), True
+    alpha = alpha.copy()
+    alpha[remove] = 0
+    return alpha, True
 
 
 def drop_haze_and_specks(alpha):
@@ -213,11 +232,11 @@ def fix_rims(rgba, key):
         return out
     rgb = out[..., :3].astype(np.float32)
     d_key = np.sqrt(((rgb - key) ** 2).sum(-1))
-    bad = rim & ((d_key < KEY_DIST) | (a < 250))
+    bad = rim & (d_key < KEY_DIST)   # only pixels that look like the background; ink and art stay as they are
     # spread core colours outward a few rings: each ring takes the mean of its solid neighbours
     filled = core.copy()
     col = np.where(core[..., None], rgb, 0)
-    for _ in range(RIM + 3):
+    for _ in range(RIM + 5):
         acc = np.zeros_like(col)
         cnt = np.zeros(core.shape, np.float32)
         for dy in (-1, 0, 1):
@@ -231,6 +250,17 @@ def fix_rims(rgba, key):
         filled |= grow
     take = bad & filled
     out[..., :3][take] = np.clip(col[take], 0, 255).astype(np.uint8)
+    out[..., 3][bad & ~filled] = 0   # background-coloured with nothing solid nearby: it was never art
+    return out
+
+
+def soften_edge(rgba, key, radius=0.7):
+    """A hard cut looks jagged: feather the alpha by under a pixel outward. The new partly transparent pixels
+    still hold background colour, so fix_rims (run after this) paints them from the outline inside."""
+    out = rgba.copy()
+    hard = Image.fromarray(out[..., 3])
+    soft = np.asarray(hard.filter(ImageFilter.GaussianBlur(radius)))
+    out[..., 3] = np.maximum(out[..., 3], np.where(soft >= HAZE, soft, 0)).astype(np.uint8)
     return out
 
 
@@ -259,8 +289,10 @@ def clean(img, key=None, matte='auto', bg_tol=38):
     if raw:
         rgba[..., 3] = colour_cutout(rgba, k, bg_tol)
     m, source = ai_matte(img, matte)
-    rgba[..., 3], used = apply_matte(rgba[..., 3], m)
+    rgba[..., 3], used = apply_matte(rgba, m)
     rgba[..., 3] = drop_haze_and_specks(rgba[..., 3])
+    if raw:
+        rgba = soften_edge(rgba, k)
     rgba = fix_rims(rgba, k)
     rgba[..., :3][rgba[..., 3] == 0] = 0
     info = report(rgba, k)

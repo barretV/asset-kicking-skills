@@ -67,6 +67,19 @@ class CleanAlphaTest(unittest.TestCase):
         self.assertEqual(int(a[165, 120, 3]), 0)         # the shadow colour rules could not catch
         self.assertGreater(int(a[90, 100, 3]), 250)
 
+    def test_outline_survives_a_matte_that_sits_inside_it(self):
+        # BiRefNet's edge lands a pixel or two inside an ink outline; the outline must stay whole and black
+        im = card(fringe=False)
+        m = Image.new('L', im.size, 0)
+        ImageDraw.Draw(m).ellipse((53, 43, 147, 137), fill=255)
+        before = np.asarray(ca.clean(im, matte='none')[0])
+        out, info = self.run_clean(im, m)
+        a = np.asarray(out)
+        self.assertEqual(info['matte'], 'test')
+        ink = lambda arr: int(((arr[..., 3] == 255) & (arr[..., :3].max(-1) < 80)).sum())
+        self.assertEqual(ink(a), ink(before))             # not one outline pixel lost or recoloured
+        self.assertEqual(int(a[165, 120, 3]), 0)          # the shadow still goes
+
     def test_without_matte_the_shadow_survives(self):
         # documents why the AI matte matters: colour alone keeps a darker-lavender shadow
         out, _ = self.run_clean(card(), None)

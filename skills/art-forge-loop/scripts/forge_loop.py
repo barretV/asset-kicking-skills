@@ -211,11 +211,11 @@ def cutout(src, dst, tol, out_px, hole_tol=32):
     if ai is not None:
         # the AI matte only ever REMOVES (background pockets the colour pass missed); it never fades the character.
         # Sanity guard: if it rejects much of what the colour pass kept, it misread the image, so ignore it.
-        fg = ~bg
-        keep = np.asarray(ai) >= 128
-        # 0.6: a drop shadow or halo is 10-25% of the colour cutout, a misread is most of it
-        if fg.sum() and (keep & fg).sum() / fg.sum() >= 0.6:
-            bg = bg | ~keep
+        # whole pixels only, ink next to the shape protected, ignored if it misreads (see clean_alpha.matte_removal)
+        import clean_alpha
+        remove = clean_alpha.matte_removal(a, ~bg, ai)
+        if remove is not None:
+            bg = bg | remove
         alpha = Image.fromarray(np.where(bg, 0, 255).astype(np.uint8))
     from PIL import ImageFilter
     alpha = alpha.filter(ImageFilter.MinFilter(3)).filter(ImageFilter.GaussianBlur(0.8))
