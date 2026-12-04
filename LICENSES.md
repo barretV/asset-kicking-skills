@@ -32,6 +32,7 @@ Legend: ✅ commercial use OK · ⚠️ commercial use OK **with conditions** ·
 | Qwen3.5-9B w4a8 text encoder (Comfy-Org repack) | `moss` | Apache-2.0 | ✅ | |
 | FLUX.2 small VAE (Comfy-Org MOSS-Image repo) | `moss` | Apache-2.0 (repo tag) | ✅ | Only the small VAE; no FLUX.1-dev weights are used anywhere. |
 | moss-pixelart v0.3 LoRA | `moss` | Apache-2.0 | ✅ | Trigger word `pxl8x`. |
+| MOSS-Image-Edit adapter (rank-64 LoRA, Comfy-Org) | `moss-edit` (optional) | Apache-2.0 | ✅ | Used only by `style_pass.py`. |
 | TRELLIS.2 (int8 + shape VAE, Comfy-Org) | `trellis2` | MIT | ✅ | |
 | DINOv3 ViT-L (TRELLIS.2 image encoder) | `trellis2` | DINOv3 License (Meta) | ⚠️ | Commercial use allowed; redistribution terms, indemnity and a sanctions clause apply. Used locally, never shipped. |
 | BiRefNet | `trellis2` | MIT | ✅ | |

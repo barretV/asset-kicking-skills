@@ -22,21 +22,18 @@ TEXTURE = HERE / 'prepare_concept_texture.py'
 SKILL = HERE.parent / 'SKILL.md'
 
 
-class GameStackContractTest(unittest.TestCase):
-    """The skill must not hand game assets to a different render stack."""
+class EngineNeutralTest(unittest.TestCase):
+    """The skill is shared by projects on any engine: it must never require one render stack."""
 
-    def test_skill_requires_three_r3f_postprocessing(self):
+    def test_skill_does_not_mandate_a_render_stack(self):
         text = SKILL.read_text(encoding='utf-8')
-        heading = '## Game render stack (required)'
-        self.assertIn(heading, text)
-        section = text.split(heading, 1)[1].split('\n## ', 1)[0]
-        self.assertIn('must render with', section)
-        self.assertIn('**Three.js**', section)
-        self.assertIn('**React Three Fiber**', section)
-        self.assertIn('**`@react-three/postprocessing`**', section)
-        self.assertIn('`EffectComposer`', section)
-        self.assertIn('linked **and used**', section)
-        self.assertNotIn('optional', section.lower())
+        self.assertIn('## Game engine handoff', text)
+        section = text.split('## Game engine handoff', 1)[1].split('\n## ', 1)[0]
+        for engine in ('Godot', 'Unity', 'Unreal', 'three.js'):
+            self.assertIn(engine, section)
+        lowered = text.lower()
+        self.assertNotIn('must render with', lowered)
+        self.assertNotIn('render stack (required)', lowered)
 
 
 class SpriteSheetTest(unittest.TestCase):

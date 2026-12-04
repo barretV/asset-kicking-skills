@@ -6,6 +6,7 @@
     "hi3d": {"label": "Hi3D refine (detailed sculpt from the TRELLIS.2 mesh), optional", "skills": ["concept-to-3d"], "min_tier": "6gb", "default": false},
     "hi3d-fp16": {"label": "Hi3D fp16 weights (12 GB+ tiers instead of int8)", "skills": ["concept-to-3d"], "min_tier": "12gb", "default": false},
     "skintokens": {"label": "SkinTokens auto-rigging", "skills": ["blender-anim"], "min_tier": "6gb", "default": true},
+    "moss-edit": {"label": "MOSS-Image-Edit adapter (style_pass.py: restyle an image to match a style guide), optional", "skills": ["art-forge-loop"], "min_tier": "6gb", "default": false},
     "sfx-ai": {"label": "Stable Audio 3 Small-SFX (AI sound drafts), optional", "skills": ["game-sfx"], "min_tier": "6gb", "default": false}
   },
   "custom_nodes": [
@@ -32,6 +33,7 @@
     {"bundle": "skintokens", "file": "last.ckpt", "dest": "skintoken/experiments/skin_vae_2_10_32768", "repo": "VAST-AI/SkinTokens", "remote": "experiments/skin_vae_2_10_32768/last.ckpt", "size_bytes": 487000000, "approx": true, "licence": "MIT", "commercial": "yes", "note": "A .ckpt is a pickle: only load it from this official repo."},
     {"bundle": "skintokens", "file": "Qwen3-0.6B (config and tokenizer only, no weights)", "dest": "skintoken/models/Qwen3-0.6B", "repo": "Qwen/Qwen3-0.6B", "snapshot": true, "ignore_patterns": ["*.bin", "*.safetensors"], "size_bytes": 12000000, "approx": true, "licence": "Apache-2.0", "commercial": "yes"},
 
+    {"bundle": "moss-edit", "file": "moss_image_edit_lora_rank_64_bf16.safetensors", "dest": "loras", "repo": "Comfy-Org/MOSS-Image", "remote": null, "size_bytes": 297382216, "licence": "Apache-2.0", "commercial": "yes", "note": "Needs the moss bundle too (same base model)."},
     {"bundle": "sfx-ai", "file": "stable_audio_3_small_sfx.safetensors", "dest": "checkpoints", "repo": "Comfy-Org/stable-audio-3", "remote": "checkpoints/stable_audio_3_small_sfx.safetensors", "size_bytes": 2270384940, "licence": "Stability AI Community License", "commercial": "yes, under USD 1M annual revenue, with registration", "gated": true, "note": "Accept the licence on the stabilityai/stable-audio-3-small-sfx page and log in with `hf auth login` first."},
     {"bundle": "sfx-ai", "file": "t5gemma_b_b_ul2.safetensors", "dest": "text_encoders", "repo": "Comfy-Org/stable-audio-3", "remote": "text_encoders/t5gemma_b_b_ul2.safetensors", "size_bytes": 1187264003, "licence": "Gemma Terms of Use", "commercial": "yes, with conditions"}
   ]

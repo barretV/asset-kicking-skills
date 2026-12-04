@@ -34,7 +34,7 @@ Show the user the summary and the tier. Explain any `WARNING` lines in plain wor
 ## Step 2: decide with the user
 
 Ask (one message, with defaults):
-1. **Which skills?** Default: all. `art-forge-loop` + `pixel-art` need the `moss` bundle; `concept-to-3d` needs `moss`, `trellis2` and optionally `hi3d`; `blender-anim` needs `skintokens` (only for rigging bare meshes) and Blender; `game-sfx` needs nothing (FFmpeg) and optionally `sfx-ai`.
+1. **Which skills?** Default: all. `art-forge-loop` + `pixel-art` need the `moss` bundle (`art-forge-loop` optionally `moss-edit` for style passes); `concept-to-3d` needs `moss`, `trellis2` and optionally `hi3d`; `blender-anim` needs `skintokens` (only for rigging bare meshes) and Blender; `game-sfx` needs nothing (FFmpeg) and optionally `sfx-ai`.
 2. **Where should ComfyUI live?** Default: an existing ComfyUI if detect found one, else `~/ComfyUI` (Windows: `%USERPROFILE%\ComfyUI`). A path with no spaces, on a disk with room (see the model total in step 1).
 3. **Where should the skills go?** Default: global and linked (`~/.agents/skills` holds the files, `~/.claude/skills` junctions to them, so there is one copy to update), or into one game project.
 

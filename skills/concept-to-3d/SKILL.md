@@ -159,28 +159,22 @@ at the source:
 2. Crop to the object's **alpha bounding box**, paste it on the world
    background color and resize to 512. Project the donor UVs in that cropped
    box; do not hand-wave the object's margins into the texture.
-3. Verify with a 3/4 CPU render and in the served build; a front clay render
+3. Verify with a 3/4 CPU render and in the game itself; a front clay render
    hides the top-face bug. If a prop still reads wrong, the concept silhouette
    or the crop is wrong before it is a material problem.
 
-## Game render stack (required)
+## Game engine handoff
 
-Every game this skill ships a 3D prop or animated asset into **must render with
-the Three.js stack**. These are requirements, not suggestions:
+The outputs are engine-neutral: a GLB (glTF 2.0 with an embedded sRGB texture) loads in Godot, Unity
+(glTFast), Unreal (glTF importer), Blender and three.js, and a sprite sheet with its JSON metadata works in
+any engine or a CSS/canvas UI. Use the project's own renderer; this skill never asks a game to change stacks.
 
-- **Three.js** (`three`) for the scene, cameras, `GLTFLoader`, materials and render targets.
-- **React Three Fiber** (`@react-three/fiber`) for the React canvas and scene graph.
-- **`@react-three/postprocessing`** with **`postprocessing`** for one live
-  `EffectComposer` in the render path.
+Check the asset in the game itself, not only in a Blender render: load the GLB in the project's real scene,
+with its real lighting, outline and post effects, and look at it from the gameplay camera.
 
-Keep the composer enabled: the shipped game must render its frames through the
-composer's effect passes, not through a direct `gl.render(scene, camera)` path
-and not with the effects removed. Treat a removed composer, a bypassed effect
-pass, or a substituted 2D renderer (PixiJS, a plain canvas loop, CSS filters in
-place of the post stack) as a regression, not as a fix. A valid handoff proves
-that a WebGL effect shader containing the game's effects was linked **and used**
-for a drawn frame, alongside the canvas mounting and all shipped assets loading
-without console errors.
+**If the game is a three.js / React Three Fiber web game:** load the GLB with `GLTFLoader` (or drei's
+`useGLTF`), yaw it toward the gameplay camera, and keep the project's post-processing composer in the render
+path when you check it: an asset that only looks right with the effects removed is not done.
 
 ## 4. Ship a game target: GLB prop or animated HUD sprite (CPU)
 
@@ -211,9 +205,9 @@ shadow; use `--drop-bottom-islands` for detached shadow blobs.
 the 23M coarse mesh to a decimator), floors and centres the object, fits an
 exact height, creates a front-planar UV, binds the painted concept as an
 embedded sRGB texture, validates the mesh, and exports one GLB. `+Z` is the
-painted front and `+Y` is up after the glTF export. In Three.js, yaw the model
-toward the actual camera (a camera on +X/+Z needs about `Math.PI / 4`) and put
-the inverse-hull outline in the renderer.
+painted front and `+Y` is up after the glTF export. Yaw the model toward the actual
+gameplay camera in the engine (a camera on +X/+Z needs about 45°, `Math.PI / 4` in three.js) and put any
+inverse-hull outline in the renderer.
 
 **B. Animated HUD sprite.** Render real geometry as a short, deterministic loop,
 then compose the sheet and timing metadata the game reads.
@@ -237,7 +231,7 @@ consume the JSON directly (a CSS vertical strip uses `background-size: 100%
 Run the composer and texture contract tests on CPU with
 `python -m unittest bin.test_game_pipeline -v` (sheet dimensions, metadata,
 grid layout, missing-frame failure, opaque texture shadow removal,
-byte-identical repeats, and the required Three.js render-stack contract).
+byte-identical repeats, and that the skill stays engine-neutral).
 
 **C. Variant passes on a prepared GLB (CPU).** Once a prepared game GLB is
 approved, do not pay for new image-to-3D geometry for a palette/skin variant.
