@@ -40,6 +40,15 @@ About a minute per 1024 px image on 6 GB, two seeds per round, two to four round
 
 <p align="center"><img src="docs/showcase/forge_dashboard.webp" alt="The Art Forge dashboard: a contact sheet of a queen bee boss in four views, each candidate scored against a 9.0 bar, one target approved by the owner with a good-enough button" width="100%"></p>
 
+**Keep a whole game on one look (optional).** Give the forge a style guide: one to four reference images plus a one-line brief ("deep violet and black, glowing amethyst crystals…"). The brief goes into every prompt, the references sit next to every candidate when it's judged, and `style_pass.py` can repaint finished assets toward the guide while keeping their outline and blank text plates. Skip it and nothing changes.
+
+<p align="center"><img src="docs/showcase/style_guide.webp" alt="A honey-gold card frame and ribbon restyled from one purple crystal-beast reference: the frame gets a violet gem and panel, the ribbon purple ends and glowing cracks, with the same outlines" width="100%"></p>
+
+**Clean transparent backgrounds.** Every cutout gets an AI matte (BiRefNet, already in ComfyUI) on top of the colour key, then a cleanup pass that drops haze and stray specks and repaints background-tinted edges. A check reports anything left, so leftover pink or lavender bits stop costing a regeneration. It also cleans a folder of PNGs you already have.
+
+<p align="center"><img src="docs/showcase/clean_cutout.webp" alt="A broccoli boomerang card: before, a purple drop shadow and pale streaks left by the colour key; after, a clean cutout on a transparency checkerboard" width="100%"></p>
+
+
 ---
 
 ## 🖼️ Painted game UI

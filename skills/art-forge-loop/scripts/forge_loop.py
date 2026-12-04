@@ -26,6 +26,8 @@ from PIL import Image, ImageDraw
 REPO = os.getcwd()
 # MOSS tools: $FORGE_MOSS_BIN, else the project's own art/pipeline/bin, else the copies bundled with this skill
 _HERE = os.path.dirname(os.path.abspath(__file__))
+if _HERE not in sys.path:  # clean_alpha.py sits next to this file (also under python -I)
+    sys.path.insert(0, _HERE)
 BIN = next(b for b in (os.environ.get('FORGE_MOSS_BIN'), os.path.join(REPO, 'art', 'pipeline', 'bin'), os.path.join(_HERE, 'moss'))
            if b and os.path.exists(os.path.join(b, 'moss_generate.py')))
 DEFAULTS = {
@@ -154,17 +156,15 @@ _REMBG = []
 
 
 def ai_mask(im):
-    """Character matte from rembg's isnet-anime model (pip install "rembg[cpu]"), or None if it is not installed."""
-    if not _REMBG:
-        try:
-            from rembg import new_session
-            _REMBG.append(new_session('isnet-anime'))
-        except Exception:
-            _REMBG.append(None)
-    if _REMBG[0] is None:
-        return None
-    from rembg import remove
-    return remove(im.convert('RGB'), session=_REMBG[0], only_mask=True).convert('L')
+    """Foreground matte: BiRefNet through ComfyUI (built-in RemoveBackground node, birefnet.safetensors), else rembg's
+    isnet-anime (pip install "rembg[cpu]"), else None. Cached per image so cutout() asks once."""
+    key = id(im)
+    if _REMBG and _REMBG[0][0] == key:
+        return _REMBG[0][1]
+    import clean_alpha
+    m, _ = clean_alpha.ai_matte(im, 'auto')
+    _REMBG[:] = [(key, m)]
+    return m
 
 
 def cutout(src, dst, tol, out_px, hole_tol=32):
@@ -213,7 +213,8 @@ def cutout(src, dst, tol, out_px, hole_tol=32):
         # Sanity guard: if it rejects much of what the colour pass kept, it misread the image, so ignore it.
         fg = ~bg
         keep = np.asarray(ai) >= 128
-        if fg.sum() and (keep & fg).sum() / fg.sum() >= 0.9:
+        # 0.6: a drop shadow or halo is 10-25% of the colour cutout, a misread is most of it
+        if fg.sum() and (keep & fg).sum() / fg.sum() >= 0.6:
             bg = bg | ~keep
         alpha = Image.fromarray(np.where(bg, 0, 255).astype(np.uint8))
     from PIL import ImageFilter
@@ -221,7 +222,17 @@ def cutout(src, dst, tol, out_px, hole_tol=32):
     out = im.convert('RGBA')
     out.putalpha(alpha)
     out = strip_halo(out)
-    bb = alpha.point(lambda v: 255 if v > 8 else 0).getbbox()
+    # last pass: drop haze and detached specks, recolour background-tinted rims (see clean_alpha.py)
+    import clean_alpha
+    arr = np.asarray(out).copy()
+    arr[..., 3] = clean_alpha.drop_haze_and_specks(arr[..., 3])
+    arr = clean_alpha.fix_rims(arr, ref)
+    arr[..., :3][arr[..., 3] == 0] = 0
+    out = Image.fromarray(arr)
+    check = clean_alpha.report(arr, ref)
+    if not check['clean']:
+        print(f'  cutout check: {check} ({os.path.basename(dst)})', flush=True)
+    bb = out.getchannel('A').point(lambda v: 255 if v > 8 else 0).getbbox()
     if bb:
         out = out.crop(bb)
     if dst.endswith('.png'):
