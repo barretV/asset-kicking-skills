@@ -317,13 +317,18 @@ def graph(subject_name, style_names, prompt, seed, denoise, size):
     return g
 
 
+def edit_prompt(prompt, brief):
+    """The edit instruction: the target text plus the guide's brief, so the model is told what to change."""
+    return (f'{prompt.strip()}. Repaint its colors, materials and lighting in this art direction: {brief.strip()}')
+
+
 def run_one(job, key, target, cfg, guide_data, seed, denoise, size, subject_name, style_names, mode='region', tolerance=30, palette=None, palette_strength=0.0):
     out_dir = Path(job) / 'style' / slug(key)
     out = out_dir / f's{seed}.png'
     if out.exists():
         raise FileExistsError(f'{out} already exists; refusing to overwrite')
     out_dir.mkdir(parents=True, exist_ok=True)
-    g = graph(subject_name, style_names, target['prompt'], seed, denoise, size)
+    g = graph(subject_name, style_names, edit_prompt(target['prompt'], guide_data['brief']), seed, denoise, size)
     body = json.dumps({'prompt': g, 'client_id': uuid.uuid4().hex}).encode()
     try:
         queued = json.loads(request('/prompt', body, {'Content-Type': 'application/json'}))

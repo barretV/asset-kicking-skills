@@ -115,6 +115,15 @@ class StylePassTest(unittest.TestCase):
         self.assertEqual(g['4']['inputs']['images.image_2'], ['21', 0])
         self.assertIn('style references only', g['4']['inputs']['prompt'])
 
+    def test_brief_reaches_the_edit_prompt(self):
+        # the guide's brief is what tells the edit model to change anything; without it the
+        # result came back as a near copy of the subject
+        text = sp.edit_prompt('A ticket', 'violet crystal, pale stone')
+        self.assertIn('A ticket', text)
+        self.assertIn('violet crystal, pale stone', text)
+        g = sp.graph('subject.png', ['a.png'], text, 1007, 0.65, 512)
+        self.assertIn('violet crystal, pale stone', g['4']['inputs']['prompt'])
+
     def test_existing_output_refused(self):
         job = Path('job'); (job / 'style' / 'card__ticket').mkdir(parents=True)
         (job / 'style' / 'card__ticket' / 's1007.png').write_bytes(b'keep')
