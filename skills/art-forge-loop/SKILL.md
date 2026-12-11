@@ -22,7 +22,7 @@ Small and laptop GPUs can hang or hard-reboot when GPU work stacks up (the 6 GB 
 - Works in any project. Run the script from the project root; job paths are relative to it.
 - Generation uses MOSS-Image Turbo + the moss-pixelart LoRA on local ComfyUI (port 8188). Check it with `curl -s localhost:8188/system_stats`. If it isn't up, start it in the background with the launcher `setup/launcher.py` wrote for this machine's tier: `<ComfyUI>/run_asset_kit.bat` (Windows) or `run_asset_kit.sh`. The 6 GB profile is `main.py --lowvram --reserve-vram 0.7 --vram-headroom 0.5 --disable-smart-memory --cache-none`.
 - The ComfyUI folder comes from `$COMFYUI_DIR` or `comfyui_dir` in `~/.asset-kicking-skills/config.json` (written by `setup/detect.py`).
-- The MOSS tools (generate, snap to the 8:1 pixel grid, hygiene) are bundled in `scripts/moss/`. A project's own `art/pipeline/bin/` copy wins if it has one; `FORGE_MOSS_BIN` overrides both. Needs Python with Pillow and numpy.
+- The MOSS tools (generate, snap to the pixel grid, hygiene) are bundled in `scripts/moss/`. A project's own `art/pipeline/bin/` copy wins if it has one; `FORGE_MOSS_BIN` overrides both. Needs Python with Pillow and numpy.
 - The GPU runs **one gen at a time** (on every tier: batch size grows with VRAM, parallel jobs do not). Always `wait` before starting a `gen`.
 - Run `gen` in the background. Judge while it runs; never sit idle waiting for it.
 - Keep job folders in a scratch or gitignored folder (e.g. `work/forge/<job>`). Never commit, deploy or wire art into the game unless the user asks.
@@ -104,7 +104,7 @@ Each guide needs a nonempty `brief` and 1–4 readable reference images (PNG/JPE
 - For several variants of one subject, write the species text once and the theme text once, then combine them.
 
 ## 1b. Pixel or illustration
-`"mode": "pixel"` (default) uses the moss-pixelart LoRA, snaps to the 8:1 grid and 32 colours, and removes specks.
+`"mode": "pixel"` (default) uses the moss-pixelart LoRA, finds the art grid (`"factor": "auto"`, normally 8 px), takes one majority colour per cell, reduces to 32 colours and removes specks. Set `"palette_file"` to a Lospec `.hex`/`.gpl` to put every job on the same fixed palette instead.
 
 `"mode": "illustration"` is for regular 2D art: painted or cel-shaded sprites, portraits, card art and icons.
 - The same MOSS turbo model with the pixel LoRA off (`lora` 0).

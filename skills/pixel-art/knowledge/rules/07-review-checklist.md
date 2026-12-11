@@ -22,6 +22,8 @@ mechanical half; the rest needs you to actually look.
 - [ ] **Outline style is consistent.** One choice, applied throughout.
 - [ ] **No banding.** No long parallel stripes of adjacent ramp steps.
 - [ ] **Detail is where it matters.** The face, the weapon — not the boots.
+- [ ] **One grid, one palette across the set.** Put it beside the other sprites at game
+      size: same pixel size (no mixels), same palette file, same outline style.
 
 ## By eye — run `look` op `ascii` when something looks subtly off
 

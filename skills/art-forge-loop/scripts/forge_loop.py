@@ -31,7 +31,7 @@ if _HERE not in sys.path:  # clean_alpha.py sits next to this file (also under p
 BIN = next(b for b in (os.environ.get('FORGE_MOSS_BIN'), os.path.join(REPO, 'art', 'pipeline', 'bin'), os.path.join(_HERE, 'moss'))
            if b and os.path.exists(os.path.join(b, 'moss_generate.py')))
 DEFAULTS = {
-    'bar': 9.5, 'max_rounds': 10, 'seeds': 2, 'size': 768, 'init_scale': 8, 'factor': 8, 'palette': 32,
+    'bar': 9.5, 'max_rounds': 10, 'seeds': 2, 'size': 768, 'init_scale': 8, 'factor': 'auto', 'palette': 32, 'palette_file': None,
     'first_denoise': 0.66, 'polish_denoise': 0.45, 'fine_denoise': 0.38, 'fine_at': 9.3, 'speck': 60,
     'style': 'pxl8x, single isolated pixel art sprite, {prompt}, detailed 16-bit SNES era pixel art, rich 5 tone shading, '
              'rim light, crisp clean clusters, one dark outline, light from the top left, no floating particles, '
@@ -368,7 +368,7 @@ def generate(cfg, job, key, rnd, init, denoise, note):
                 [sys.executable, os.path.join(BIN, 'moss_generate.py'), '--init', init, '--init-scale', str(cfg['init_scale']),
                  '--size', str(cfg['size']), '--denoise', str(denoise), '--seed', str(seed),
                  '--prefix', f'forge/{slug(key)}', '--out', raw, '--prompt', prompt],
-                [sys.executable, os.path.join(BIN, 'moss_snap.py'), raw, nat, '--factor', str(cfg['factor']), '--palette', str(cfg['palette'])],
+                [sys.executable, os.path.join(BIN, 'moss_snap.py'), raw, nat, '--factor', str(cfg['factor'])] + (['--palette-file', str(cfg['palette_file'])] if cfg.get('palette_file') else ['--palette', str(cfg['palette'])]),
                 [sys.executable, os.path.join(BIN, 'hygiene.py'), nat, '--out', fix, '--spurs'],
             ):
                 subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL)

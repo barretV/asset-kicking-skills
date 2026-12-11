@@ -56,7 +56,9 @@ ORDER OF WORK
    for this pipeline — a real 8:1 logical grid at ~35 s per 512. Do not reach for SD1.5,
    Flux, or any other generator unless MOSS physically cannot run on the machine; if it
    is a judgement call, route it back to the user instead of switching models.
-   `bin/moss_snap.py` cuts the flat background and downsamples to the native sprite.
+   `bin/moss_snap.py` cuts the flat background, finds the art grid (size and offset) and
+   takes one majority colour per cell; `--palette-file` puts every batch on the project's
+   fixed palette (see MOSS.md).
    Generated art is a starting point, not a finished sprite — it still goes through
    steps 3-7 below.
 1. Plan the palette before the pixels. Pick a preset (`pico8`, `gameboy`, `dawnbringer16`,

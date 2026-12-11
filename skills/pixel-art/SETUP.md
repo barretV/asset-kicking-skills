@@ -218,7 +218,7 @@ a 64×64 sprite. It needs ComfyUI (2026-10-16+),
 ```powershell
 C:\path\to\ComfyUI\venv\Scripts\python.exe bin\moss_setup.py
 python bin\moss_generate.py --preset idle --count 4 --size 512 --out raw
-python bin\moss_snap.py raw native --factor 8 --palette 32
+python bin\moss_snap.py raw native --palette 32   # or --palette-file <lospec>.hex
 ```
 
 This is independent of Aseprite and the MCP server. Install it on any machine that

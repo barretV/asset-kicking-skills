@@ -69,7 +69,7 @@ The recipe (rules, job settings, prompt, export and the layout checks) is in [sk
 
 ## 👾 Real pixel art
 
-Not "a blurry image shrunk down". A pixel-art LoRA draws on a true **8×8 grid**, so a 512 px image *is* a 64 px sprite; a snap step cuts the background and locks it to the grid. Then your agent can draw, read and patch sprites cell by cell in Aseprite, animate them and export sprite sheets with a JSON manifest for any engine.
+Not "a blurry image shrunk down". A pixel-art LoRA draws on a true **8×8 grid**, so a 512 px image *is* a 64 px sprite; a snap step cuts the background, finds the grid (size and offset, even if the model drifted) and gives every cell one real colour instead of a blurry average, optionally on a fixed Lospec palette so every batch matches. Then your agent can draw, read and patch sprites cell by cell in Aseprite, animate them and export sprite sheets with a JSON manifest for any engine.
 
 <p align="center"><img src="docs/showcase/pixel.webp" alt="Five pixel-art axolotl knights from one prompt, five seeds" width="100%"></p>
 

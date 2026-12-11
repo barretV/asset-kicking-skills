@@ -101,15 +101,35 @@ python bin\moss_generate.py --preset idle --count 4 --size 512 --out raw
 # 2. optional: 128x128 logical (1024 raw) for more detail
 python bin\moss_generate.py --preset idle --count 2 --size 1024 --out raw
 
-# 3. background + 8:1 snap + optional shared 32-colour palette
-python bin\moss_snap.py raw native --factor 8 --palette 32 ^
+# 3. background + grid snap + the project's fixed palette
+python bin\moss_snap.py raw native --palette-file endesga-32.hex ^
   --compare ..\current\frame_00.png
 ```
 
-`moss_snap.py` flood-fills the flat background, despills the fringe, crops to the
-sprite, `BOX`-downsamples by the factor, fills 1 px pinholes and drops lone
-specks. `--palette` runs one k-means over **all** frames, so an animation stays on
-a single palette instead of drifting per frame.
+`moss_snap.py` flood-fills the flat background, despills the fringe, then snaps
+the full canvas to the native grid and crops to the sprite:
+
+- **Grid:** `--factor auto` (the default) reads the logical pixel size and grid
+  offset from where colour edges line up, so a batch that drifted to 7 or 9 px,
+  or sits a few pixels off the corner, still lands one art pixel per cell. The log
+  prints what it found (`grid 8px @ 0,0 [auto (score 7.2)]`). It falls back to 8
+  when no grid shows; force it with `--factor 8 --offset 0,0`.
+- **One colour per cell:** `--resample mode` (the default) gives each cell the
+  majority colour of its opaque pixels. Averaging (`--resample box`, the old
+  behaviour) invents in-between colours at every edge and leaves background-tinted
+  specks on the rim.
+- **Palette:** `--palette-file` maps every pixel to a fixed palette (download one
+  from lospec.com as `.hex`, `.gpl`, paint.net `.txt` or a swatch `.png`), so every batch of the
+  project shares the same colours. `--palette N` instead builds one k-means
+  palette over **all** frames of this batch (an animation stays on one palette),
+  but the next batch gets a different one.
+- Then it fills 1 px pinholes and drops lone specks.
+
+**Keep the whole set on one grid and one look.** Mixed pixel sizes on one screen
+("mixels") are the loudest tell. Write the style as one sentence and reuse it word
+for word in every prompt. Use the first approved sprite as the reference for the
+next ones, run every batch through the same snap and palette file, and review the
+set side by side at game size before calling any of it done.
 
 Resolution map:
 
@@ -186,5 +206,5 @@ illustration mode, then pixel by hand.**
 | --- | --- |
 | `bin/moss_setup.py` | download + verify the 4 model files (or use the repo's `setup/models.py` with bundle `moss`) |
 | `bin/moss_generate.py` | queue the turbo graph via the ComfyUI API; `--check`, `--preset`, `--count` |
-| `bin/moss_snap.py` | flat-bg cutout, 8:1 BOX snap, 1 px edge clean, shared palette, A/B sheet |
+| `bin/moss_snap.py` | flat-bg cutout, auto grid size + offset, majority-colour snap, 1 px edge clean, fixed or shared palette, A/B sheet |
 | `assets/moss_pixelart_api.json` | the same graph in API format |
